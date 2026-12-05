@@ -6,6 +6,8 @@ from flask import Flask, jsonify, request
 from flask_cors import CORS
 from supabase import create_client
 
+from moderation import load_model, moderate_batch
+
 app = Flask(__name__)
 CORS(app)
 
@@ -45,10 +47,15 @@ def get_limit(default=20):
 def home():
     return jsonify({
         "project": "Real-Time YouTube Comment Moderation System",
-        "version": "v2",
+        "version": "v3",
         "status": "running",
         "database_connected": supabase is not None,
-        "usage": ["/comments?video=<video id or link>&limit=20", "/history?video=<optional>&limit=50"],
+        "ai_model_loaded": load_model(),
+        "usage": [
+            "/comments?video=<video id or link>&limit=20",
+            "/history?video=<optional>&decision=<optional>&limit=50",
+            "POST /moderate with {\"text\": \"...\"}",
+        ],
     })
 
 
@@ -91,6 +98,14 @@ def get_comments():
             "published_at": snippet.get("publishedAt"),
         })
 
+    verdicts = moderate_batch([c["text"] for c in comments])
+    for comment, verdict in zip(comments, verdicts):
+        comment.update(verdict)
+
+    summary = {"approve": 0, "review": 0, "reject": 0}
+    for comment in comments:
+        summary[comment["decision"]] += 1
+
     saved = False
     save_error = None
     if supabase and comments:
@@ -105,6 +120,7 @@ def get_comments():
     return jsonify({
         "video_id": video_id,
         "count": len(comments),
+        "summary": summary,
         "saved_to_database": saved,
         "save_error": save_error,
         "comments": comments,
@@ -118,16 +134,30 @@ def history():
 
     video_value = request.args.get("video", "")
     video_id = extract_video_id(video_value) if video_value else None
+    decision = request.args.get("decision", "")
 
     try:
         query = supabase.table("comments").select("*")
         if video_id:
             query = query.eq("video_id", video_id)
+        if decision in ("approve", "review", "reject"):
+            query = query.eq("decision", decision)
         result = query.order("published_at", desc=True).limit(get_limit(50)).execute()
     except Exception as error:
         return jsonify({"error": str(error)}), 500
 
     return jsonify({"count": len(result.data), "comments": result.data})
+
+
+@app.route("/moderate", methods=["POST"])
+def moderate():
+    data = request.get_json(silent=True) or {}
+    text = (data.get("text") or "").strip()
+    if not text:
+        return jsonify({"error": "Please provide some text"}), 400
+    result = moderate_batch([text])[0]
+    result["text"] = text
+    return jsonify(result)
 
 
 if __name__ == "__main__":
