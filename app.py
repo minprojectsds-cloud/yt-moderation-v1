@@ -4,17 +4,27 @@ import re
 import requests
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+from supabase import create_client
 
 app = Flask(__name__)
 CORS(app)
 
 YOUTUBE_API_KEY = os.environ.get("YOUTUBE_API_KEY")
+SUPABASE_URL = os.environ.get("SUPABASE_URL")
+SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
 YOUTUBE_COMMENTS_URL = "https://www.googleapis.com/youtube/v3/commentThreads"
+
+supabase = None
+if SUPABASE_URL and SUPABASE_KEY:
+    try:
+        supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+    except Exception as error:
+        print("Supabase connection failed:", error)
 
 
 def extract_video_id(value):
     """Accepts a full YouTube link or a plain 11-character video ID."""
-    value = value.strip()
+    value = (value or "").strip()
     match = re.search(r"(?:v=|/shorts/|youtu\.be/|/embed/|/live/)([A-Za-z0-9_-]{11})", value)
     if match:
         return match.group(1)
@@ -23,13 +33,22 @@ def extract_video_id(value):
     return None
 
 
+def get_limit(default=20):
+    try:
+        limit = int(request.args.get("limit", default))
+    except ValueError:
+        limit = default
+    return max(1, min(limit, 100))
+
+
 @app.route("/")
 def home():
     return jsonify({
         "project": "Real-Time YouTube Comment Moderation System",
-        "version": "v1",
+        "version": "v2",
         "status": "running",
-        "usage": "/comments?video=<video id>&limit=20",
+        "database_connected": supabase is not None,
+        "usage": ["/comments?video=<video id or link>&limit=20", "/history?video=<optional>&limit=50"],
     })
 
 
@@ -42,16 +61,10 @@ def get_comments():
     if not video_id:
         return jsonify({"error": "Please provide a valid YouTube video ID or link"}), 400
 
-    try:
-        limit = int(request.args.get("limit", 20))
-    except ValueError:
-        limit = 20
-    limit = max(1, min(limit, 100))
-
     params = {
         "part": "snippet",
         "videoId": video_id,
-        "maxResults": limit,
+        "maxResults": get_limit(20),
         "order": "time",
         "textFormat": "plainText",
         "key": YOUTUBE_API_KEY,
@@ -78,11 +91,43 @@ def get_comments():
             "published_at": snippet.get("publishedAt"),
         })
 
+    saved = False
+    save_error = None
+    if supabase and comments:
+        rows = [{**c, "video_id": video_id} for c in comments]
+        try:
+            supabase.table("comments").upsert(rows, on_conflict="comment_id").execute()
+            saved = True
+        except Exception as error:
+            save_error = str(error)
+            print("Saving to database failed:", error)
+
     return jsonify({
         "video_id": video_id,
         "count": len(comments),
+        "saved_to_database": saved,
+        "save_error": save_error,
         "comments": comments,
     })
+
+
+@app.route("/history")
+def history():
+    if not supabase:
+        return jsonify({"error": "Database is not connected"}), 503
+
+    video_value = request.args.get("video", "")
+    video_id = extract_video_id(video_value) if video_value else None
+
+    try:
+        query = supabase.table("comments").select("*")
+        if video_id:
+            query = query.eq("video_id", video_id)
+        result = query.order("published_at", desc=True).limit(get_limit(50)).execute()
+    except Exception as error:
+        return jsonify({"error": str(error)}), 500
+
+    return jsonify({"count": len(result.data), "comments": result.data})
 
 
 if __name__ == "__main__":
