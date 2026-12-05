@@ -11,24 +11,44 @@
     header h1 { margin: 0; font-size: 22px; }
     header p { margin: 6px 0 0; color: #9ca3af; font-size: 14px; }
     main { max-width: 900px; margin: 0 auto; padding: 16px; }
-    .panel { display: flex; flex-wrap: wrap; gap: 8px; background: #fff; padding: 14px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
-    .panel input { flex: 1 1 280px; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 15px; }
+    .panel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fff; padding: 14px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.1); margin-bottom: 12px; }
+    .panel input[type="text"] { flex: 1 1 260px; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 15px; }
     .panel select { padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 15px; }
+    .panel label { font-size: 14px; color: #374151; display: flex; align-items: center; gap: 6px; }
+    .panel h3 { width: 100%; margin: 0; font-size: 15px; }
     button { padding: 10px 16px; border: 0; border-radius: 6px; background: #dc2626; color: #fff; font-size: 15px; cursor: pointer; }
     button.secondary { background: #374151; }
+    button.filter { background: #e5e7eb; color: #111827; padding: 7px 12px; font-size: 13px; }
+    button.filter.active { background: #111827; color: #fff; }
     button:disabled { opacity: .6; cursor: wait; }
-    #status { margin: 14px 2px; font-size: 14px; color: #374151; min-height: 20px; }
+    #status { margin: 6px 2px; font-size: 14px; color: #374151; min-height: 20px; }
     #status.error { color: #b91c1c; }
-    .card { background: #fff; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    #summary { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 12px; }
+    #testResult { width: 100%; font-size: 14px; }
+    .card { background: #fff; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); border-left: 5px solid #9ca3af; }
+    .card.approve { border-left-color: #16a34a; }
+    .card.review { border-left-color: #d97706; }
+    .card.reject { border-left-color: #dc2626; }
     .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: #6b7280; margin-bottom: 6px; flex-wrap: wrap; }
     .author { font-weight: bold; color: #111827; }
     .text { font-size: 15px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
+    .badge { display: inline-block; padding: 3px 9px; border-radius: 12px; font-size: 12px; font-weight: bold; background: #e5e7eb; color: #374151; }
+    .badge.approve { background: #dcfce7; color: #166534; }
+    .badge.review { background: #fef3c7; color: #92400e; }
+    .badge.reject { background: #fee2e2; color: #991b1b; }
+    .bar { height: 6px; background: #e5e7eb; border-radius: 3px; margin-top: 8px; overflow: hidden; }
+    .fill { height: 100%; background: #9ca3af; }
+    .fill.approve { background: #16a34a; }
+    .fill.review { background: #d97706; }
+    .fill.reject { background: #dc2626; }
+    .reasons { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+    .chip { font-size: 12px; background: #f3f4f6; color: #4b5563; padding: 3px 8px; border-radius: 10px; }
   </style>
 </head>
 <body>
   <header>
     <h1>Real-Time YouTube Comment Moderation System</h1>
-    <p>Version 2 - Web Interface</p>
+    <p>Version 3 - Moderation Engine</p>
   </header>
 
   <main>
@@ -40,69 +60,67 @@
         <option value="50">50 comments</option>
         <option value="100">100 comments</option>
       </select>
-      <button id="fetchBtn">Fetch comments</button>
+      <button id="fetchBtn">Fetch and moderate</button>
       <button id="historyBtn" class="secondary">Saved history</button>
+      <label><input type="checkbox" id="auto"> Auto-refresh every 30 seconds</label>
+    </section>
+
+    <section class="panel">
+      <h3>Test a comment</h3>
+      <input id="testInput" type="text" placeholder="Type any comment to see how it would be moderated">
+      <button id="testBtn" class="secondary">Check</button>
+      <div id="testResult"></div>
     </section>
 
     <div id="status"></div>
+    <div id="summary"></div>
+    <div id="filters" class="panel">
+      <button class="filter active" data-filter="all">All</button>
+      <button class="filter" data-filter="approve">Approved</button>
+      <button class="filter" data-filter="review">Needs review</button>
+      <button class="filter" data-filter="reject">Rejected</button>
+    </div>
     <div id="list"></div>
   </main>
 
+  <script src="config.js"></script>
   <script>
-    const API_URL = "https://yt-moderation-v1.onrender.com";
-
     const videoInput = document.getElementById("video");
     const limitSelect = document.getElementById("limit");
     const fetchBtn = document.getElementById("fetchBtn");
     const historyBtn = document.getElementById("historyBtn");
+    const autoBox = document.getElementById("auto");
+    const testInput = document.getElementById("testInput");
+    const testBtn = document.getElementById("testBtn");
+    const testResult = document.getElementById("testResult");
     const statusBox = document.getElementById("status");
+    const summaryBox = document.getElementById("summary");
     const listBox = document.getElementById("list");
+    const filterButtons = document.querySelectorAll("button.filter");
+
+    const LABELS = { approve: "Approved", review: "Needs review", reject: "Rejected" };
+
+    let currentComments = [];
+    let currentFilter = "all";
+    let busy = false;
+    let timer = null;
 
     function setStatus(message, isError) {
       statusBox.textContent = message;
       statusBox.className = isError ? "error" : "";
     }
 
-    function setBusy(busy) {
-      fetchBtn.disabled = busy;
-      historyBtn.disabled = busy;
+    function setBusy(value) {
+      busy = value;
+      fetchBtn.disabled = value;
+      historyBtn.disabled = value;
     }
 
-    function renderComments(comments) {
-      listBox.innerHTML = "";
-      comments.forEach(function (c) {
-        const card = document.createElement("div");
-        card.className = "card";
-
-        const meta = document.createElement("div");
-        meta.className = "meta";
-
-        const author = document.createElement("span");
-        author.className = "author";
-        author.textContent = c.author || "Unknown";
-
-        const info = document.createElement("span");
-        const when = c.published_at ? new Date(c.published_at).toLocaleString() : "";
-        info.textContent = when + "  |  " + (c.likes || 0) + " likes";
-
-        meta.appendChild(author);
-        meta.appendChild(info);
-
-        const text = document.createElement("div");
-        text.className = "text";
-        text.textContent = c.text || "";
-
-        card.appendChild(meta);
-        card.appendChild(text);
-        listBox.appendChild(card);
-      });
-    }
-
-    async function callApi(path) {
-      if (API_URL.indexOf("PASTE_YOUR_RENDER_URL_HERE") !== -1) {
-        throw new Error("API_URL is not set in index.html yet.");
+    async function callApi(path, options) {
+      if (typeof API_URL === "undefined" || API_URL.indexOf("PASTE_YOUR_RENDER_URL_HERE") !== -1) {
+        throw new Error("API_URL is not set in config.js yet.");
       }
-      const response = await fetch(API_URL + path);
+      const response = await fetch(API_URL + path, options);
       const data = await response.json();
       if (!response.ok) {
         throw new Error(data.error || "Request failed");
@@ -110,20 +128,123 @@
       return data;
     }
 
-    async function fetchComments() {
+    function makeBadge(decision) {
+      const badge = document.createElement("span");
+      badge.className = "badge " + (decision || "");
+      badge.textContent = LABELS[decision] || "Not scored";
+      return badge;
+    }
+
+    function renderSummary() {
+      summaryBox.innerHTML = "";
+      const counts = { approve: 0, review: 0, reject: 0 };
+      currentComments.forEach(function (c) {
+        if (counts[c.decision] !== undefined) {
+          counts[c.decision] += 1;
+        }
+      });
+      ["approve", "review", "reject"].forEach(function (key) {
+        const badge = makeBadge(key);
+        badge.textContent = LABELS[key] + ": " + counts[key];
+        summaryBox.appendChild(badge);
+      });
+    }
+
+    function renderComments() {
+      listBox.innerHTML = "";
+      const shown = currentComments.filter(function (c) {
+        return currentFilter === "all" || c.decision === currentFilter;
+      });
+      if (shown.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "text";
+        empty.textContent = "No comments to show.";
+        listBox.appendChild(empty);
+        return;
+      }
+      shown.forEach(function (c) {
+        const card = document.createElement("div");
+        card.className = "card " + (c.decision || "");
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        const author = document.createElement("span");
+        author.className = "author";
+        author.textContent = c.author || "Unknown";
+        const info = document.createElement("span");
+        const when = c.published_at ? new Date(c.published_at).toLocaleString() : "";
+        info.textContent = when + "  |  " + (c.likes || 0) + " likes";
+        meta.appendChild(author);
+        meta.appendChild(info);
+
+        const text = document.createElement("div");
+        text.className = "text";
+        text.textContent = c.text || "";
+
+        const top = document.createElement("div");
+        top.className = "meta";
+        top.appendChild(makeBadge(c.decision));
+        const score = document.createElement("span");
+        score.textContent = c.risk_score === null || c.risk_score === undefined ? "" : "Risk " + c.risk_score + "/100";
+        top.appendChild(score);
+
+        card.appendChild(meta);
+        card.appendChild(text);
+        card.appendChild(top);
+
+        if (c.risk_score !== null && c.risk_score !== undefined) {
+          const bar = document.createElement("div");
+          bar.className = "bar";
+          const fill = document.createElement("div");
+          fill.className = "fill " + (c.decision || "");
+          fill.style.width = c.risk_score + "%";
+          bar.appendChild(fill);
+          card.appendChild(bar);
+        }
+
+        if (c.reasons && c.reasons.length) {
+          const reasons = document.createElement("div");
+          reasons.className = "reasons";
+          c.reasons.forEach(function (reason) {
+            const chip = document.createElement("span");
+            chip.className = "chip";
+            chip.textContent = reason;
+            reasons.appendChild(chip);
+          });
+          card.appendChild(reasons);
+        }
+
+        listBox.appendChild(card);
+      });
+    }
+
+    function renderAll() {
+      renderSummary();
+      renderComments();
+    }
+
+    async function fetchComments(quiet) {
+      if (busy) {
+        return;
+      }
       const video = videoInput.value.trim();
       if (!video) {
         setStatus("Please paste a YouTube link or video ID.", true);
         return;
       }
       setBusy(true);
-      listBox.innerHTML = "";
-      setStatus("Fetching comments... (the free server may take up to a minute to wake up)", false);
+      if (!quiet) {
+        listBox.innerHTML = "";
+        summaryBox.innerHTML = "";
+        setStatus("Fetching and moderating... (the free server may take up to a minute to wake up)", false);
+      }
       try {
         const data = await callApi("/comments?video=" + encodeURIComponent(video) + "&limit=" + limitSelect.value);
-        renderComments(data.comments);
+        currentComments = data.comments;
+        renderAll();
         let message = "Fetched " + data.count + " comments.";
         message += data.saved_to_database ? " Saved to database." : " Not saved to database.";
+        message += " Updated at " + new Date().toLocaleTimeString() + ".";
         setStatus(message, false);
       } catch (error) {
         setStatus("Error: " + error.message, true);
@@ -132,9 +253,13 @@
     }
 
     async function loadHistory() {
+      if (busy) {
+        return;
+      }
       const video = videoInput.value.trim();
       setBusy(true);
       listBox.innerHTML = "";
+      summaryBox.innerHTML = "";
       setStatus("Loading saved comments...", false);
       try {
         let path = "/history?limit=" + limitSelect.value;
@@ -142,7 +267,8 @@
           path += "&video=" + encodeURIComponent(video);
         }
         const data = await callApi(path);
-        renderComments(data.comments);
+        currentComments = data.comments;
+        renderAll();
         setStatus("Showing " + data.count + " saved comments" + (video ? " for this video." : " from all videos."), false);
       } catch (error) {
         setStatus("Error: " + error.message, true);
@@ -150,11 +276,66 @@
       setBusy(false);
     }
 
-    fetchBtn.addEventListener("click", fetchComments);
+    async function checkText() {
+      const text = testInput.value.trim();
+      if (!text) {
+        return;
+      }
+      testBtn.disabled = true;
+      testResult.textContent = "Checking...";
+      try {
+        const data = await callApi("/moderate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: text })
+        });
+        testResult.innerHTML = "";
+        testResult.appendChild(makeBadge(data.decision));
+        const detail = document.createElement("span");
+        detail.textContent = "  Risk " + data.risk_score + "/100" + (data.reasons.length ? "  -  " + data.reasons.join("; ") : "");
+        testResult.appendChild(detail);
+      } catch (error) {
+        testResult.textContent = "Error: " + error.message;
+      }
+      testBtn.disabled = false;
+    }
+
+    autoBox.addEventListener("change", function () {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      if (autoBox.checked) {
+        if (!videoInput.value.trim()) {
+          autoBox.checked = false;
+          setStatus("Paste a YouTube link first, then turn on auto-refresh.", true);
+          return;
+        }
+        fetchComments(true);
+        timer = setInterval(function () { fetchComments(true); }, 30000);
+      }
+    });
+
+    filterButtons.forEach(function (button) {
+      button.addEventListener("click", function () {
+        currentFilter = button.getAttribute("data-filter");
+        filterButtons.forEach(function (b) { b.classList.remove("active"); });
+        button.classList.add("active");
+        renderComments();
+      });
+    });
+
+    fetchBtn.addEventListener("click", function () { fetchComments(false); });
     historyBtn.addEventListener("click", loadHistory);
+    testBtn.addEventListener("click", checkText);
     videoInput.addEventListener("keydown", function (event) {
       if (event.key === "Enter") {
-        fetchComments();
+        fetchComments(false);
+      }
+    });
+    testInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        checkText();
       }
     });
   </script>
