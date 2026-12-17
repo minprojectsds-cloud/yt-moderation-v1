@@ -6,6 +6,7 @@ import re
 from collections import Counter
 from datetime import datetime, timezone
 from functools import wraps
+from urllib.parse import parse_qs, unquote, urlparse
 
 import requests
 from flask import Flask, Response, jsonify, request
@@ -23,6 +24,11 @@ SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
 YOUTUBE_COMMENTS_URL = "https://www.googleapis.com/youtube/v3/commentThreads"
 DECISIONS = ("approve", "review", "reject")
+VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
+YOUTUBE_LINK_PATTERN = re.compile(
+    r"((?:https?://)?(?:[\w-]+\.)*(?:youtube\.com|youtu\.be|youtube-nocookie\.com)[^\s]*)",
+    re.IGNORECASE,
+)
 
 supabase = None
 if SUPABASE_URL and SUPABASE_KEY:
@@ -46,14 +52,50 @@ def require_admin(view):
 
 
 def extract_video_id(value):
-    """Accepts a full YouTube link or a plain 11-character video ID."""
-    value = (value or "").strip()
-    match = re.search(r"(?:v=|/shorts/|youtu\.be/|/embed/|/live/)([A-Za-z0-9_-]{11})", value)
-    if match:
-        return match.group(1)
-    if re.fullmatch(r"[A-Za-z0-9_-]{11}", value):
+    """Accepts almost any YouTube link (or a plain 11-character ID) and returns the video ID."""
+    value = unquote((value or "").strip())
+    if VIDEO_ID_PATTERN.match(value):
         return value
-    return None
+
+    match = YOUTUBE_LINK_PATTERN.search(value)
+    if not match:
+        return None
+
+    link = match.group(1)
+    if not link.lower().startswith("http"):
+        link = "https://" + link
+    try:
+        parsed = urlparse(link)
+    except ValueError:
+        return None
+
+    host = (parsed.hostname or "").lower()
+    parts = [part for part in parsed.path.split("/") if part]
+
+    if host.endswith("youtu.be"):
+        candidate = parts[0] if parts else ""
+    else:
+        query = parse_qs(parsed.query)
+        if "v" in query:
+            candidate = query["v"][0]
+        elif len(parts) >= 2 and parts[0] in ("shorts", "live", "embed", "v", "e", "vi", "watch"):
+            candidate = parts[1]
+        else:
+            candidate = ""
+
+    return candidate if VIDEO_ID_PATTERN.match(candidate) else None
+
+
+def link_error(value):
+    """Explains why a pasted link cannot be used."""
+    text = (value or "").lower()
+    if "/clip/" in text:
+        return "That is a clip link. Please open the original video and paste that link instead."
+    if "/playlist" in text:
+        return "That is a playlist link. Please paste a link to a single video."
+    if any(part in text for part in ("/channel/", "/@", "/c/", "/user/")):
+        return "That is a channel link. Please paste a link to a single video."
+    return "Please provide a valid YouTube video link or 11-character video ID."
 
 
 def get_limit(default=20):
@@ -79,7 +121,7 @@ def safe_cell(value):
 def home():
     return jsonify({
         "project": "Real-Time YouTube Comment Moderation System",
-        "version": "v4",
+        "version": "v4.1",
         "status": "running",
         "database_connected": supabase is not None,
         "ai_model_loaded": load_model(),
@@ -99,9 +141,10 @@ def get_comments():
     if not YOUTUBE_API_KEY:
         return jsonify({"error": "YOUTUBE_API_KEY is not set on the server"}), 500
 
-    video_id = extract_video_id(request.args.get("video", ""))
+    video_input = request.args.get("video", "")
+    video_id = extract_video_id(video_input)
     if not video_id:
-        return jsonify({"error": "Please provide a valid YouTube video ID or link"}), 400
+        return jsonify({"error": link_error(video_input)}), 400
 
     params = {
         "part": "snippet",
@@ -177,6 +220,8 @@ def history():
 
     video_value = request.args.get("video", "")
     video_id = extract_video_id(video_value) if video_value else None
+    if video_value and not video_id:
+        return jsonify({"error": link_error(video_value)}), 400
 
     try:
         query = supabase.table("comments").select("*")
@@ -234,6 +279,8 @@ def stats():
 
     video_value = request.args.get("video", "")
     video_id = extract_video_id(video_value) if video_value else None
+    if video_value and not video_id:
+        return jsonify({"error": link_error(video_value)}), 400
 
     try:
         query = supabase.table("comments").select("video_id,decision,final_decision,risk_score,reasons,published_at")
