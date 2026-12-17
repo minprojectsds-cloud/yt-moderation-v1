@@ -1,5 +1,4 @@
 import csv
-import hmac
 import io
 import os
 import re
@@ -9,8 +8,10 @@ from functools import wraps
 from urllib.parse import parse_qs, unquote, urlparse
 
 import requests
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, g, jsonify, request
 from flask_cors import CORS
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token
 from supabase import create_client
 
 from moderation import load_model, moderate_batch
@@ -21,7 +22,12 @@ CORS(app)
 YOUTUBE_API_KEY = os.environ.get("YOUTUBE_API_KEY")
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID")
+ALLOWED_EMAILS = {
+    email.strip().lower()
+    for email in os.environ.get("ALLOWED_EMAILS", "").split(",")
+    if email.strip()
+}
 YOUTUBE_COMMENTS_URL = "https://www.googleapis.com/youtube/v3/commentThreads"
 DECISIONS = ("approve", "review", "reject")
 VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -38,14 +44,29 @@ if SUPABASE_URL and SUPABASE_KEY:
         print("Supabase connection failed:", error)
 
 
-def require_admin(view):
+def require_login(view):
     @wraps(view)
     def wrapper(*args, **kwargs):
-        if not ADMIN_PASSWORD:
-            return jsonify({"error": "ADMIN_PASSWORD is not set on the server"}), 500
-        supplied = request.headers.get("X-Admin-Password", "")
-        if not hmac.compare_digest(supplied.encode("utf-8"), ADMIN_PASSWORD.encode("utf-8")):
-            return jsonify({"error": "Wrong password"}), 401
+        if not GOOGLE_CLIENT_ID or not ALLOWED_EMAILS:
+            return jsonify({"error": "Sign-in is not configured on the server"}), 500
+
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer "):
+            return jsonify({"error": "Please sign in"}), 401
+
+        token = header[7:].strip()
+        try:
+            info = id_token.verify_oauth2_token(
+                token, google_requests.Request(), GOOGLE_CLIENT_ID, clock_skew_in_seconds=10
+            )
+        except Exception:
+            return jsonify({"error": "Your session has expired. Please sign in again."}), 401
+
+        email = (info.get("email") or "").lower()
+        if not info.get("email_verified") or email not in ALLOWED_EMAILS:
+            return jsonify({"error": "This Google account is not allowed to use this tool."}), 403
+
+        g.user = {"email": email, "name": info.get("name") or email, "picture": info.get("picture")}
         return view(*args, **kwargs)
 
     return wrapper
@@ -120,23 +141,21 @@ def safe_cell(value):
 @app.route("/")
 def home():
     return jsonify({
-        "project": "Real-Time YouTube Comment Moderation System",
-        "version": "v4.1",
         "status": "running",
         "database_connected": supabase is not None,
-        "ai_model_loaded": load_model(),
-        "login_configured": bool(ADMIN_PASSWORD),
+        "model_loaded": load_model(),
+        "sign_in_configured": bool(GOOGLE_CLIENT_ID and ALLOWED_EMAILS),
     })
 
 
 @app.route("/login")
-@require_admin
+@require_login
 def login():
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, **g.user})
 
 
 @app.route("/comments")
-@require_admin
+@require_login
 def get_comments():
     if not YOUTUBE_API_KEY:
         return jsonify({"error": "YOUTUBE_API_KEY is not set on the server"}), 500
@@ -213,7 +232,7 @@ def get_comments():
 
 
 @app.route("/history")
-@require_admin
+@require_login
 def history():
     if not supabase:
         return jsonify({"error": "Database is not connected"}), 503
@@ -235,7 +254,7 @@ def history():
 
 
 @app.route("/moderate", methods=["POST"])
-@require_admin
+@require_login
 def moderate():
     data = request.get_json(silent=True) or {}
     text = (data.get("text") or "").strip()
@@ -247,7 +266,7 @@ def moderate():
 
 
 @app.route("/review", methods=["POST"])
-@require_admin
+@require_login
 def review():
     if not supabase:
         return jsonify({"error": "Database is not connected"}), 503
@@ -259,9 +278,13 @@ def review():
         return jsonify({"error": "comment_id and a valid decision are required"}), 400
 
     if decision == "clear":
-        changes = {"final_decision": None, "reviewed_at": None}
+        changes = {"final_decision": None, "reviewed_at": None, "reviewed_by": None}
     else:
-        changes = {"final_decision": decision, "reviewed_at": datetime.now(timezone.utc).isoformat()}
+        changes = {
+            "final_decision": decision,
+            "reviewed_at": datetime.now(timezone.utc).isoformat(),
+            "reviewed_by": g.user["email"],
+        }
 
     try:
         supabase.table("comments").update(changes).eq("comment_id", comment_id).execute()
@@ -272,7 +295,7 @@ def review():
 
 
 @app.route("/stats")
-@require_admin
+@require_login
 def stats():
     if not supabase:
         return jsonify({"error": "Database is not connected"}), 503
@@ -290,7 +313,7 @@ def stats():
     except Exception as error:
         return jsonify({"error": str(error)}), 500
 
-    ai_counts = Counter()
+    auto_counts = Counter()
     final_counts = Counter()
     reason_counts = Counter()
     per_day = {}
@@ -302,18 +325,18 @@ def stats():
 
     for row in rows:
         videos.add(row.get("video_id"))
-        ai = row.get("decision")
+        auto = row.get("decision")
         override = row.get("final_decision")
-        final = override or ai
-        if ai:
-            ai_counts[ai] += 1
+        final = override or auto
+        if auto:
+            auto_counts[auto] += 1
         if final:
             final_counts[final] += 1
         if override:
             reviewed += 1
-            if override == ai:
+            if override == auto:
                 agreed += 1
-        elif ai == "review":
+        elif auto == "review":
             pending += 1
         score = row.get("risk_score")
         if score is not None:
@@ -332,7 +355,7 @@ def stats():
         "reviewed": reviewed,
         "pending_review": pending,
         "agreement_rate": round(100 * agreed / reviewed) if reviewed else None,
-        "ai_decisions": {key: ai_counts.get(key, 0) for key in DECISIONS},
+        "auto_decisions": {key: auto_counts.get(key, 0) for key in DECISIONS},
         "final_decisions": {key: final_counts.get(key, 0) for key in DECISIONS},
         "histogram": histogram,
         "top_reasons": reason_counts.most_common(8),
@@ -346,7 +369,7 @@ def stats():
 
 
 @app.route("/export")
-@require_admin
+@require_login
 def export():
     if not supabase:
         return jsonify({"error": "Database is not connected"}), 503
@@ -354,7 +377,7 @@ def export():
     try:
         rows = (
             supabase.table("comments")
-            .select("comment_id,video_id,text,decision,risk_score,toxicity,final_decision,reviewed_at")
+            .select("comment_id,video_id,text,decision,risk_score,toxicity,final_decision,reviewed_at,reviewed_by")
             .order("fetched_at", desc=True)
             .limit(1000)
             .execute()
@@ -365,7 +388,10 @@ def export():
 
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(["comment_id", "video_id", "text", "ai_decision", "risk_score", "toxicity", "moderator_label", "reviewed_at"])
+    writer.writerow([
+        "comment_id", "video_id", "text", "auto_decision", "risk_score",
+        "toxicity", "moderator_label", "reviewed_at", "reviewed_by",
+    ])
     for row in rows:
         if not row.get("final_decision"):
             continue
@@ -378,6 +404,7 @@ def export():
             safe_cell(row.get("toxicity")),
             safe_cell(row.get("final_decision")),
             safe_cell(row.get("reviewed_at")),
+            safe_cell(row.get("reviewed_by")),
         ])
 
     return Response(
