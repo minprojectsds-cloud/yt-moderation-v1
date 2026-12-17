@@ -1,8 +1,14 @@
+import csv
+import hmac
+import io
 import os
 import re
+from collections import Counter
+from datetime import datetime, timezone
+from functools import wraps
 
 import requests
-from flask import Flask, jsonify, request
+from flask import Flask, Response, jsonify, request
 from flask_cors import CORS
 from supabase import create_client
 
@@ -14,7 +20,9 @@ CORS(app)
 YOUTUBE_API_KEY = os.environ.get("YOUTUBE_API_KEY")
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
 YOUTUBE_COMMENTS_URL = "https://www.googleapis.com/youtube/v3/commentThreads"
+DECISIONS = ("approve", "review", "reject")
 
 supabase = None
 if SUPABASE_URL and SUPABASE_KEY:
@@ -22,6 +30,19 @@ if SUPABASE_URL and SUPABASE_KEY:
         supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
     except Exception as error:
         print("Supabase connection failed:", error)
+
+
+def require_admin(view):
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if not ADMIN_PASSWORD:
+            return jsonify({"error": "ADMIN_PASSWORD is not set on the server"}), 500
+        supplied = request.headers.get("X-Admin-Password", "")
+        if not hmac.compare_digest(supplied.encode("utf-8"), ADMIN_PASSWORD.encode("utf-8")):
+            return jsonify({"error": "Wrong password"}), 401
+        return view(*args, **kwargs)
+
+    return wrapper
 
 
 def extract_video_id(value):
@@ -43,23 +64,37 @@ def get_limit(default=20):
     return max(1, min(limit, 100))
 
 
+def clean_reason(reason):
+    return reason.split(" (score")[0].split(":")[0]
+
+
+def safe_cell(value):
+    text = "" if value is None else str(value)
+    if text[:1] in ("=", "+", "-", "@"):
+        return "'" + text
+    return text
+
+
 @app.route("/")
 def home():
     return jsonify({
         "project": "Real-Time YouTube Comment Moderation System",
-        "version": "v3",
+        "version": "v4",
         "status": "running",
         "database_connected": supabase is not None,
         "ai_model_loaded": load_model(),
-        "usage": [
-            "/comments?video=<video id or link>&limit=20",
-            "/history?video=<optional>&decision=<optional>&limit=50",
-            "POST /moderate with {\"text\": \"...\"}",
-        ],
+        "login_configured": bool(ADMIN_PASSWORD),
     })
 
 
+@app.route("/login")
+@require_admin
+def login():
+    return jsonify({"ok": True})
+
+
 @app.route("/comments")
+@require_admin
 def get_comments():
     if not YOUTUBE_API_KEY:
         return jsonify({"error": "YOUTUBE_API_KEY is not set on the server"}), 500
@@ -101,15 +136,14 @@ def get_comments():
     verdicts = moderate_batch([c["text"] for c in comments])
     for comment, verdict in zip(comments, verdicts):
         comment.update(verdict)
-
-    summary = {"approve": 0, "review": 0, "reject": 0}
-    for comment in comments:
-        summary[comment["decision"]] += 1
+        comment["final_decision"] = None
 
     saved = False
     save_error = None
     if supabase and comments:
         rows = [{**c, "video_id": video_id} for c in comments]
+        for row in rows:
+            row.pop("final_decision", None)
         try:
             supabase.table("comments").upsert(rows, on_conflict="comment_id").execute()
             saved = True
@@ -117,10 +151,18 @@ def get_comments():
             save_error = str(error)
             print("Saving to database failed:", error)
 
+        try:
+            ids = [c["comment_id"] for c in comments]
+            existing = supabase.table("comments").select("comment_id,final_decision").in_("comment_id", ids).execute()
+            overrides = {row["comment_id"]: row.get("final_decision") for row in existing.data}
+            for comment in comments:
+                comment["final_decision"] = overrides.get(comment["comment_id"])
+        except Exception as error:
+            print("Could not load moderator decisions:", error)
+
     return jsonify({
         "video_id": video_id,
         "count": len(comments),
-        "summary": summary,
         "saved_to_database": saved,
         "save_error": save_error,
         "comments": comments,
@@ -128,20 +170,18 @@ def get_comments():
 
 
 @app.route("/history")
+@require_admin
 def history():
     if not supabase:
         return jsonify({"error": "Database is not connected"}), 503
 
     video_value = request.args.get("video", "")
     video_id = extract_video_id(video_value) if video_value else None
-    decision = request.args.get("decision", "")
 
     try:
         query = supabase.table("comments").select("*")
         if video_id:
             query = query.eq("video_id", video_id)
-        if decision in ("approve", "review", "reject"):
-            query = query.eq("decision", decision)
         result = query.order("published_at", desc=True).limit(get_limit(50)).execute()
     except Exception as error:
         return jsonify({"error": str(error)}), 500
@@ -150,6 +190,7 @@ def history():
 
 
 @app.route("/moderate", methods=["POST"])
+@require_admin
 def moderate():
     data = request.get_json(silent=True) or {}
     text = (data.get("text") or "").strip()
@@ -158,6 +199,145 @@ def moderate():
     result = moderate_batch([text])[0]
     result["text"] = text
     return jsonify(result)
+
+
+@app.route("/review", methods=["POST"])
+@require_admin
+def review():
+    if not supabase:
+        return jsonify({"error": "Database is not connected"}), 503
+
+    data = request.get_json(silent=True) or {}
+    comment_id = data.get("comment_id")
+    decision = data.get("decision")
+    if not comment_id or (decision not in DECISIONS and decision != "clear"):
+        return jsonify({"error": "comment_id and a valid decision are required"}), 400
+
+    if decision == "clear":
+        changes = {"final_decision": None, "reviewed_at": None}
+    else:
+        changes = {"final_decision": decision, "reviewed_at": datetime.now(timezone.utc).isoformat()}
+
+    try:
+        supabase.table("comments").update(changes).eq("comment_id", comment_id).execute()
+    except Exception as error:
+        return jsonify({"error": str(error)}), 500
+
+    return jsonify({"ok": True, "comment_id": comment_id, "final_decision": changes["final_decision"]})
+
+
+@app.route("/stats")
+@require_admin
+def stats():
+    if not supabase:
+        return jsonify({"error": "Database is not connected"}), 503
+
+    video_value = request.args.get("video", "")
+    video_id = extract_video_id(video_value) if video_value else None
+
+    try:
+        query = supabase.table("comments").select("video_id,decision,final_decision,risk_score,reasons,published_at")
+        if video_id:
+            query = query.eq("video_id", video_id)
+        rows = query.order("fetched_at", desc=True).limit(1000).execute().data
+    except Exception as error:
+        return jsonify({"error": str(error)}), 500
+
+    ai_counts = Counter()
+    final_counts = Counter()
+    reason_counts = Counter()
+    per_day = {}
+    histogram = [0] * 10
+    videos = set()
+    reviewed = 0
+    agreed = 0
+    pending = 0
+
+    for row in rows:
+        videos.add(row.get("video_id"))
+        ai = row.get("decision")
+        override = row.get("final_decision")
+        final = override or ai
+        if ai:
+            ai_counts[ai] += 1
+        if final:
+            final_counts[final] += 1
+        if override:
+            reviewed += 1
+            if override == ai:
+                agreed += 1
+        elif ai == "review":
+            pending += 1
+        score = row.get("risk_score")
+        if score is not None:
+            histogram[min(int(score) // 10, 9)] += 1
+        for reason in row.get("reasons") or []:
+            reason_counts[clean_reason(reason)] += 1
+        day = (row.get("published_at") or "")[:10]
+        if day and final:
+            bucket = per_day.setdefault(day, {"approve": 0, "review": 0, "reject": 0})
+            bucket[final] += 1
+
+    days = sorted(per_day)[-14:]
+    return jsonify({
+        "total": len(rows),
+        "videos": len(videos),
+        "reviewed": reviewed,
+        "pending_review": pending,
+        "agreement_rate": round(100 * agreed / reviewed) if reviewed else None,
+        "ai_decisions": {key: ai_counts.get(key, 0) for key in DECISIONS},
+        "final_decisions": {key: final_counts.get(key, 0) for key in DECISIONS},
+        "histogram": histogram,
+        "top_reasons": reason_counts.most_common(8),
+        "per_day": {
+            "labels": days,
+            "approve": [per_day[d]["approve"] for d in days],
+            "review": [per_day[d]["review"] for d in days],
+            "reject": [per_day[d]["reject"] for d in days],
+        },
+    })
+
+
+@app.route("/export")
+@require_admin
+def export():
+    if not supabase:
+        return jsonify({"error": "Database is not connected"}), 503
+
+    try:
+        rows = (
+            supabase.table("comments")
+            .select("comment_id,video_id,text,decision,risk_score,toxicity,final_decision,reviewed_at")
+            .order("fetched_at", desc=True)
+            .limit(1000)
+            .execute()
+            .data
+        )
+    except Exception as error:
+        return jsonify({"error": str(error)}), 500
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["comment_id", "video_id", "text", "ai_decision", "risk_score", "toxicity", "moderator_label", "reviewed_at"])
+    for row in rows:
+        if not row.get("final_decision"):
+            continue
+        writer.writerow([
+            safe_cell(row.get("comment_id")),
+            safe_cell(row.get("video_id")),
+            safe_cell(row.get("text")),
+            safe_cell(row.get("decision")),
+            safe_cell(row.get("risk_score")),
+            safe_cell(row.get("toxicity")),
+            safe_cell(row.get("final_decision")),
+            safe_cell(row.get("reviewed_at")),
+        ])
+
+    return Response(
+        "\ufeff" + buffer.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=moderated_comments.csv"},
+    )
 
 
 if __name__ == "__main__":
