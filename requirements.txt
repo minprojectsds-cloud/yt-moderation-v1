@@ -7,3 +7,4 @@ numpy
 onnxruntime
 tokenizers
 huggingface_hub
+google-auth
