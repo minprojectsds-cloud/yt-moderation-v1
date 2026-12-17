@@ -4,15 +4,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>YouTube Comment Moderation System</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font-family: Arial, Helvetica, sans-serif; background: #f3f4f6; color: #111827; }
-    header { background: #111827; color: #fff; padding: 20px 16px; text-align: center; }
+    .hidden { display: none !important; }
+    header { background: #111827; color: #fff; padding: 20px 16px 12px; text-align: center; }
     header h1 { margin: 0; font-size: 22px; }
-    header p { margin: 6px 0 0; color: #9ca3af; font-size: 14px; }
-    main { max-width: 900px; margin: 0 auto; padding: 16px; }
+    header p { margin: 6px 0 10px; color: #9ca3af; font-size: 14px; }
+    nav { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+    nav button { background: #374151; padding: 8px 14px; font-size: 14px; }
+    nav button.active { background: #dc2626; }
+    main { max-width: 960px; margin: 0 auto; padding: 16px; }
     .panel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fff; padding: 14px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.1); margin-bottom: 12px; }
-    .panel input[type="text"] { flex: 1 1 260px; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 15px; }
+    .panel input[type="text"], .panel input[type="password"] { flex: 1 1 240px; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 15px; }
     .panel select { padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 15px; }
     .panel label { font-size: 14px; color: #374151; display: flex; align-items: center; gap: 6px; }
     .panel h3 { width: 100%; margin: 0; font-size: 15px; }
@@ -20,16 +25,21 @@
     button.secondary { background: #374151; }
     button.filter { background: #e5e7eb; color: #111827; padding: 7px 12px; font-size: 13px; }
     button.filter.active { background: #111827; color: #fff; }
+    button.act { padding: 6px 10px; font-size: 12px; }
+    button.act.approve { background: #16a34a; }
+    button.act.review { background: #d97706; }
+    button.act.reject { background: #dc2626; }
+    button.act.clear { background: #6b7280; }
     button:disabled { opacity: .6; cursor: wait; }
-    #status { margin: 6px 2px; font-size: 14px; color: #374151; min-height: 20px; }
-    #status.error { color: #b91c1c; }
+    .status { margin: 6px 2px; font-size: 14px; color: #374151; min-height: 20px; }
+    .status.error { color: #b91c1c; }
     #summary { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 12px; }
     #testResult { width: 100%; font-size: 14px; }
     .card { background: #fff; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); border-left: 5px solid #9ca3af; }
     .card.approve { border-left-color: #16a34a; }
     .card.review { border-left-color: #d97706; }
     .card.reject { border-left-color: #dc2626; }
-    .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: #6b7280; margin-bottom: 6px; flex-wrap: wrap; }
+    .meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: #6b7280; margin-bottom: 6px; flex-wrap: wrap; }
     .author { font-weight: bold; color: #111827; }
     .text { font-size: 15px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
     .badge { display: inline-block; padding: 3px 9px; border-radius: 12px; font-size: 12px; font-weight: bold; background: #e5e7eb; color: #374151; }
@@ -43,71 +53,131 @@
     .fill.reject { background: #dc2626; }
     .reasons { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
     .chip { font-size: 12px; background: #f3f4f6; color: #4b5563; padding: 3px 8px; border-radius: 10px; }
+    .chip.mod { background: #e0e7ff; color: #3730a3; }
+    .actions { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .stat { background: #fff; border-radius: 10px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+    .stat .num { font-size: 26px; font-weight: bold; }
+    .stat .lbl { font-size: 13px; color: #6b7280; margin-top: 2px; }
+    .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+    .chartcard { background: #fff; border-radius: 10px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+    .chartcard h4 { margin: 0 0 8px; font-size: 14px; }
+    .chartbox { position: relative; height: 260px; }
   </style>
 </head>
 <body>
   <header>
     <h1>Real-Time YouTube Comment Moderation System</h1>
-    <p>Version 3 - Moderation Engine</p>
+    <p>Version 4 - Final</p>
+    <nav id="nav" class="hidden">
+      <button class="navbtn active" data-view="moderation">Moderation</button>
+      <button class="navbtn" data-view="dashboard">Dashboard</button>
+      <button id="logoutBtn">Log out</button>
+    </nav>
   </header>
 
   <main>
-    <section class="panel">
-      <input id="video" type="text" placeholder="Paste a YouTube link or video ID">
-      <select id="limit">
-        <option value="10">10 comments</option>
-        <option value="20" selected>20 comments</option>
-        <option value="50">50 comments</option>
-        <option value="100">100 comments</option>
-      </select>
-      <button id="fetchBtn">Fetch and moderate</button>
-      <button id="historyBtn" class="secondary">Saved history</button>
-      <label><input type="checkbox" id="auto"> Auto-refresh every 30 seconds</label>
+    <section id="loginView" class="panel">
+      <h3>Moderator login</h3>
+      <input id="password" type="password" placeholder="Moderator password">
+      <button id="loginBtn">Log in</button>
+      <div id="loginMsg" class="status"></div>
     </section>
 
-    <section class="panel">
-      <h3>Test a comment</h3>
-      <input id="testInput" type="text" placeholder="Type any comment to see how it would be moderated">
-      <button id="testBtn" class="secondary">Check</button>
-      <div id="testResult"></div>
-    </section>
+    <div id="moderationView" class="hidden">
+      <section class="panel">
+        <input id="video" type="text" placeholder="Paste a YouTube link or video ID">
+        <select id="limit">
+          <option value="10">10 comments</option>
+          <option value="20" selected>20 comments</option>
+          <option value="50">50 comments</option>
+          <option value="100">100 comments</option>
+        </select>
+        <button id="fetchBtn">Fetch and moderate</button>
+        <button id="historyBtn" class="secondary">Saved history</button>
+        <label><input type="checkbox" id="auto"> Auto-refresh every 30 seconds</label>
+      </section>
 
-    <div id="status"></div>
-    <div id="summary"></div>
-    <div id="filters" class="panel">
-      <button class="filter active" data-filter="all">All</button>
-      <button class="filter" data-filter="approve">Approved</button>
-      <button class="filter" data-filter="review">Needs review</button>
-      <button class="filter" data-filter="reject">Rejected</button>
+      <section class="panel">
+        <h3>Test a comment</h3>
+        <input id="testInput" type="text" placeholder="Type any comment to see how it would be moderated">
+        <button id="testBtn" class="secondary">Check</button>
+        <div id="testResult"></div>
+      </section>
+
+      <div id="status" class="status"></div>
+      <div id="summary"></div>
+
+      <div class="panel">
+        <button class="filter active" data-filter="all">All</button>
+        <button class="filter" data-filter="approve">Approved</button>
+        <button class="filter" data-filter="review">Needs review</button>
+        <button class="filter" data-filter="reject">Rejected</button>
+        <input id="search" type="text" placeholder="Search comments or authors">
+      </div>
+      <div id="list"></div>
     </div>
-    <div id="list"></div>
+
+    <div id="dashboardView" class="hidden">
+      <section class="panel">
+        <input id="dashVideo" type="text" placeholder="Filter by video link or ID (optional)">
+        <button id="dashBtn">Refresh dashboard</button>
+        <button id="exportBtn" class="secondary">Export reviewed comments (CSV)</button>
+      </section>
+      <div id="dashStatus" class="status"></div>
+      <div id="stats" class="stats"></div>
+      <div class="charts">
+        <div class="chartcard"><h4>Final decisions</h4><div class="chartbox"><canvas id="chartDecisions"></canvas></div></div>
+        <div class="chartcard"><h4>Risk score distribution</h4><div class="chartbox"><canvas id="chartRisk"></canvas></div></div>
+        <div class="chartcard"><h4>Top reasons for flagging</h4><div class="chartbox"><canvas id="chartReasons"></canvas></div></div>
+        <div class="chartcard"><h4>Comments per day</h4><div class="chartbox"><canvas id="chartDays"></canvas></div></div>
+      </div>
+    </div>
   </main>
 
   <script src="config.js"></script>
   <script>
-    const videoInput = document.getElementById("video");
-    const limitSelect = document.getElementById("limit");
-    const fetchBtn = document.getElementById("fetchBtn");
-    const historyBtn = document.getElementById("historyBtn");
-    const autoBox = document.getElementById("auto");
-    const testInput = document.getElementById("testInput");
-    const testBtn = document.getElementById("testBtn");
-    const testResult = document.getElementById("testResult");
-    const statusBox = document.getElementById("status");
-    const summaryBox = document.getElementById("summary");
-    const listBox = document.getElementById("list");
-    const filterButtons = document.querySelectorAll("button.filter");
-
     const LABELS = { approve: "Approved", review: "Needs review", reject: "Rejected" };
+    const COLORS = { approve: "#16a34a", review: "#d97706", reject: "#dc2626" };
+
+    const $ = function (id) { return document.getElementById(id); };
+    const loginView = $("loginView");
+    const moderationView = $("moderationView");
+    const dashboardView = $("dashboardView");
+    const nav = $("nav");
+    const passwordInput = $("password");
+    const loginMsg = $("loginMsg");
+    const videoInput = $("video");
+    const limitSelect = $("limit");
+    const fetchBtn = $("fetchBtn");
+    const historyBtn = $("historyBtn");
+    const autoBox = $("auto");
+    const testInput = $("testInput");
+    const testBtn = $("testBtn");
+    const testResult = $("testResult");
+    const statusBox = $("status");
+    const summaryBox = $("summary");
+    const listBox = $("list");
+    const searchInput = $("search");
+    const filterButtons = document.querySelectorAll("button.filter");
+    const navButtons = document.querySelectorAll("button.navbtn");
+
+    let password = "";
+    try { password = sessionStorage.getItem("adminPassword") || ""; } catch (e) { password = ""; }
 
     let currentComments = [];
     let currentFilter = "all";
     let busy = false;
     let timer = null;
+    let charts = {};
+
+    function effective(c) {
+      return c.final_decision || c.decision;
+    }
 
     function setStatus(message, isError) {
       statusBox.textContent = message;
-      statusBox.className = isError ? "error" : "";
+      statusBox.className = "status" + (isError ? " error" : "");
     }
 
     function setBusy(value) {
@@ -116,22 +186,86 @@
       historyBtn.disabled = value;
     }
 
+    function showView(name) {
+      moderationView.classList.toggle("hidden", name !== "moderation");
+      dashboardView.classList.toggle("hidden", name !== "dashboard");
+      navButtons.forEach(function (b) {
+        b.classList.toggle("active", b.getAttribute("data-view") === name);
+      });
+      if (name === "dashboard") {
+        loadDashboard();
+      }
+    }
+
+    function showLoggedIn() {
+      loginView.classList.add("hidden");
+      nav.classList.remove("hidden");
+      showView("moderation");
+    }
+
+    function logout(message) {
+      password = "";
+      try { sessionStorage.removeItem("adminPassword"); } catch (e) {}
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      autoBox.checked = false;
+      nav.classList.add("hidden");
+      moderationView.classList.add("hidden");
+      dashboardView.classList.add("hidden");
+      loginView.classList.remove("hidden");
+      loginMsg.textContent = message || "";
+      loginMsg.className = "status" + (message ? " error" : "");
+    }
+
     async function callApi(path, options) {
       if (typeof API_URL === "undefined" || API_URL.indexOf("PASTE_YOUR_RENDER_URL_HERE") !== -1) {
         throw new Error("API_URL is not set in config.js yet.");
       }
-      const response = await fetch(API_URL + path, options);
-      const data = await response.json();
+      const opts = options || {};
+      opts.headers = Object.assign({}, opts.headers, { "X-Admin-Password": password });
+      const response = await fetch(API_URL + path, opts);
+      let data = {};
+      try { data = await response.json(); } catch (e) { data = {}; }
+      if (response.status === 401) {
+        logout("Wrong password or session expired.");
+        throw new Error(data.error || "Not authorized");
+      }
       if (!response.ok) {
         throw new Error(data.error || "Request failed");
       }
       return data;
     }
 
-    function makeBadge(decision) {
+    async function login() {
+      const typed = passwordInput.value;
+      if (!typed) {
+        loginMsg.textContent = "Please enter the password.";
+        loginMsg.className = "status error";
+        return;
+      }
+      password = typed;
+      loginMsg.textContent = "Checking... (the free server may take up to a minute to wake up)";
+      loginMsg.className = "status";
+      try {
+        await callApi("/login");
+        try { sessionStorage.setItem("adminPassword", password); } catch (e) {}
+        passwordInput.value = "";
+        loginMsg.textContent = "";
+        showLoggedIn();
+      } catch (error) {
+        if (loginMsg.textContent.indexOf("Wrong password") === -1) {
+          loginMsg.textContent = "Error: " + error.message;
+          loginMsg.className = "status error";
+        }
+      }
+    }
+
+    function makeBadge(decision, textOverride) {
       const badge = document.createElement("span");
       badge.className = "badge " + (decision || "");
-      badge.textContent = LABELS[decision] || "Not scored";
+      badge.textContent = textOverride || LABELS[decision] || "Not scored";
       return badge;
     }
 
@@ -139,21 +273,36 @@
       summaryBox.innerHTML = "";
       const counts = { approve: 0, review: 0, reject: 0 };
       currentComments.forEach(function (c) {
-        if (counts[c.decision] !== undefined) {
-          counts[c.decision] += 1;
+        const d = effective(c);
+        if (counts[d] !== undefined) {
+          counts[d] += 1;
         }
       });
       ["approve", "review", "reject"].forEach(function (key) {
-        const badge = makeBadge(key);
-        badge.textContent = LABELS[key] + ": " + counts[key];
-        summaryBox.appendChild(badge);
+        summaryBox.appendChild(makeBadge(key, LABELS[key] + ": " + counts[key]));
       });
+    }
+
+    function makeAction(label, className, handler) {
+      const button = document.createElement("button");
+      button.className = "act " + className;
+      button.textContent = label;
+      button.addEventListener("click", handler);
+      return button;
     }
 
     function renderComments() {
       listBox.innerHTML = "";
+      const query = searchInput.value.trim().toLowerCase();
       const shown = currentComments.filter(function (c) {
-        return currentFilter === "all" || c.decision === currentFilter;
+        if (currentFilter !== "all" && effective(c) !== currentFilter) {
+          return false;
+        }
+        if (query) {
+          const haystack = ((c.text || "") + " " + (c.author || "")).toLowerCase();
+          return haystack.indexOf(query) !== -1;
+        }
+        return true;
       });
       if (shown.length === 0) {
         const empty = document.createElement("div");
@@ -163,8 +312,9 @@
         return;
       }
       shown.forEach(function (c) {
+        const decision = effective(c);
         const card = document.createElement("div");
-        card.className = "card " + (c.decision || "");
+        card.className = "card " + (decision || "");
 
         const meta = document.createElement("div");
         meta.className = "meta";
@@ -183,7 +333,7 @@
 
         const top = document.createElement("div");
         top.className = "meta";
-        top.appendChild(makeBadge(c.decision));
+        top.appendChild(makeBadge(decision));
         const score = document.createElement("span");
         score.textContent = c.risk_score === null || c.risk_score === undefined ? "" : "Risk " + c.risk_score + "/100";
         top.appendChild(score);
@@ -202,17 +352,35 @@
           card.appendChild(bar);
         }
 
-        if (c.reasons && c.reasons.length) {
-          const reasons = document.createElement("div");
-          reasons.className = "reasons";
-          c.reasons.forEach(function (reason) {
-            const chip = document.createElement("span");
-            chip.className = "chip";
-            chip.textContent = reason;
-            reasons.appendChild(chip);
-          });
-          card.appendChild(reasons);
+        const chips = document.createElement("div");
+        chips.className = "reasons";
+        if (c.final_decision) {
+          const mod = document.createElement("span");
+          mod.className = "chip mod";
+          mod.textContent = c.final_decision !== c.decision && c.decision
+            ? "Moderator decision (AI said: " + (LABELS[c.decision] || c.decision) + ")"
+            : "Confirmed by moderator";
+          chips.appendChild(mod);
         }
+        (c.reasons || []).forEach(function (reason) {
+          const chip = document.createElement("span");
+          chip.className = "chip";
+          chip.textContent = reason;
+          chips.appendChild(chip);
+        });
+        if (chips.childNodes.length) {
+          card.appendChild(chips);
+        }
+
+        const actions = document.createElement("div");
+        actions.className = "actions";
+        actions.appendChild(makeAction("Approve", "approve", function () { reviewComment(c, "approve"); }));
+        actions.appendChild(makeAction("Hold", "review", function () { reviewComment(c, "review"); }));
+        actions.appendChild(makeAction("Reject", "reject", function () { reviewComment(c, "reject"); }));
+        if (c.final_decision) {
+          actions.appendChild(makeAction("Undo", "clear", function () { reviewComment(c, "clear"); }));
+        }
+        card.appendChild(actions);
 
         listBox.appendChild(card);
       });
@@ -221,6 +389,20 @@
     function renderAll() {
       renderSummary();
       renderComments();
+    }
+
+    async function reviewComment(c, decision) {
+      try {
+        await callApi("/review", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ comment_id: c.comment_id, decision: decision })
+        });
+        c.final_decision = decision === "clear" ? null : decision;
+        renderAll();
+      } catch (error) {
+        setStatus("Error: " + error.message, true);
+      }
     }
 
     async function fetchComments(quiet) {
@@ -300,6 +482,119 @@
       testBtn.disabled = false;
     }
 
+    function makeChart(id, config) {
+      if (charts[id]) {
+        charts[id].destroy();
+      }
+      charts[id] = new Chart($(id), config);
+    }
+
+    function addStat(container, number, label) {
+      const box = document.createElement("div");
+      box.className = "stat";
+      const num = document.createElement("div");
+      num.className = "num";
+      num.textContent = number;
+      const lbl = document.createElement("div");
+      lbl.className = "lbl";
+      lbl.textContent = label;
+      box.appendChild(num);
+      box.appendChild(lbl);
+      container.appendChild(box);
+    }
+
+    async function loadDashboard() {
+      const dashStatus = $("dashStatus");
+      dashStatus.textContent = "Loading dashboard...";
+      dashStatus.className = "status";
+      try {
+        const video = $("dashVideo").value.trim();
+        const data = await callApi("/stats" + (video ? "?video=" + encodeURIComponent(video) : ""));
+
+        const stats = $("stats");
+        stats.innerHTML = "";
+        addStat(stats, data.total, "Comments analysed");
+        addStat(stats, data.videos, "Videos");
+        addStat(stats, data.pending_review, "Waiting for review");
+        addStat(stats, data.reviewed, "Reviewed by moderator");
+        addStat(stats, data.agreement_rate === null ? "-" : data.agreement_rate + "%", "AI agreed with moderator");
+
+        if (typeof Chart === "undefined") {
+          dashStatus.textContent = "Charts could not load (check your internet connection).";
+          dashStatus.className = "status error";
+          return;
+        }
+
+        const keys = ["approve", "review", "reject"];
+        makeChart("chartDecisions", {
+          type: "doughnut",
+          data: {
+            labels: keys.map(function (k) { return LABELS[k]; }),
+            datasets: [{ data: keys.map(function (k) { return data.final_decisions[k]; }), backgroundColor: keys.map(function (k) { return COLORS[k]; }) }]
+          },
+          options: { responsive: true, maintainAspectRatio: false }
+        });
+
+        makeChart("chartRisk", {
+          type: "bar",
+          data: {
+            labels: ["0-9", "10-19", "20-29", "30-39", "40-49", "50-59", "60-69", "70-79", "80-89", "90-100"],
+            datasets: [{ label: "Comments", data: data.histogram, backgroundColor: "#6366f1" }]
+          },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+        });
+
+        makeChart("chartReasons", {
+          type: "bar",
+          data: {
+            labels: data.top_reasons.map(function (r) { return r[0]; }),
+            datasets: [{ label: "Comments", data: data.top_reasons.map(function (r) { return r[1]; }), backgroundColor: "#0ea5e9" }]
+          },
+          options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+        });
+
+        makeChart("chartDays", {
+          type: "bar",
+          data: {
+            labels: data.per_day.labels,
+            datasets: keys.map(function (k) {
+              return { label: LABELS[k], data: data.per_day[k], backgroundColor: COLORS[k] };
+            })
+          },
+          options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true } } }
+        });
+
+        dashStatus.textContent = data.total === 0 ? "No saved comments yet. Fetch some comments first." : "Dashboard updated at " + new Date().toLocaleTimeString() + ".";
+      } catch (error) {
+        dashStatus.textContent = "Error: " + error.message;
+        dashStatus.className = "status error";
+      }
+    }
+
+    async function exportCsv() {
+      const dashStatus = $("dashStatus");
+      try {
+        const response = await fetch(API_URL + "/export", { headers: { "X-Admin-Password": password } });
+        if (!response.ok) {
+          throw new Error("Export failed");
+        }
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "moderated_comments.csv";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        dashStatus.textContent = "Exported reviewed comments.";
+        dashStatus.className = "status";
+      } catch (error) {
+        dashStatus.textContent = "Error: " + error.message;
+        dashStatus.className = "status error";
+      }
+    }
+
     autoBox.addEventListener("change", function () {
       if (timer) {
         clearInterval(timer);
@@ -325,19 +620,25 @@
       });
     });
 
+    navButtons.forEach(function (button) {
+      button.addEventListener("click", function () { showView(button.getAttribute("data-view")); });
+    });
+
+    $("logoutBtn").addEventListener("click", function () { logout(""); });
+    $("loginBtn").addEventListener("click", login);
+    passwordInput.addEventListener("keydown", function (event) { if (event.key === "Enter") { login(); } });
     fetchBtn.addEventListener("click", function () { fetchComments(false); });
     historyBtn.addEventListener("click", loadHistory);
     testBtn.addEventListener("click", checkText);
-    videoInput.addEventListener("keydown", function (event) {
-      if (event.key === "Enter") {
-        fetchComments(false);
-      }
-    });
-    testInput.addEventListener("keydown", function (event) {
-      if (event.key === "Enter") {
-        checkText();
-      }
-    });
+    searchInput.addEventListener("input", renderComments);
+    $("dashBtn").addEventListener("click", loadDashboard);
+    $("exportBtn").addEventListener("click", exportCsv);
+    videoInput.addEventListener("keydown", function (event) { if (event.key === "Enter") { fetchComments(false); } });
+    testInput.addEventListener("keydown", function (event) { if (event.key === "Enter") { checkText(); } });
+
+    if (password) {
+      callApi("/login").then(showLoggedIn).catch(function () {});
+    }
   </script>
 </body>
 </html>
