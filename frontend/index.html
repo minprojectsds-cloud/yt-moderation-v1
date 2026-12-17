@@ -3,150 +3,227 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>YouTube Comment Moderation System</title>
+  <title>Comment Moderation</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <style>
+    :root {
+      --bg: #f6f7f9; --surface: #ffffff; --border: #e5e7eb; --text: #111827; --muted: #6b7280;
+      --primary: #2563eb; --primary-dark: #1d4ed8;
+      --green: #16a34a; --green-bg: #dcfce7; --green-text: #166534;
+      --amber: #d97706; --amber-bg: #fef3c7; --amber-text: #92400e;
+      --red: #dc2626; --red-bg: #fee2e2; --red-text: #991b1b;
+      --radius: 12px;
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: Arial, Helvetica, sans-serif; background: #f3f4f6; color: #111827; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: var(--bg); color: var(--text); line-height: 1.4; }
     .hidden { display: none !important; }
-    header { background: #111827; color: #fff; padding: 20px 16px 12px; text-align: center; }
-    header h1 { margin: 0; font-size: 22px; }
-    header p { margin: 6px 0 10px; color: #9ca3af; font-size: 14px; }
-    nav { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
-    nav button { background: #374151; padding: 8px 14px; font-size: 14px; }
-    nav button.active { background: #dc2626; }
-    main { max-width: 960px; margin: 0 auto; padding: 16px; }
-    .panel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fff; padding: 14px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.1); margin-bottom: 12px; }
-    .panel input[type="text"], .panel input[type="password"] { flex: 1 1 240px; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 15px; }
-    .panel select { padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 15px; }
-    .panel label { font-size: 14px; color: #374151; display: flex; align-items: center; gap: 6px; }
-    .panel h3 { width: 100%; margin: 0; font-size: 15px; }
-    button { padding: 10px 16px; border: 0; border-radius: 6px; background: #dc2626; color: #fff; font-size: 15px; cursor: pointer; }
-    button.secondary { background: #374151; }
-    button.filter { background: #e5e7eb; color: #111827; padding: 7px 12px; font-size: 13px; }
-    button.filter.active { background: #111827; color: #fff; }
-    button.act { padding: 6px 10px; font-size: 12px; }
-    button.act.approve { background: #16a34a; }
-    button.act.review { background: #d97706; }
-    button.act.reject { background: #dc2626; }
-    button.act.clear { background: #6b7280; }
-    button:disabled { opacity: .6; cursor: wait; }
-    .status { margin: 6px 2px; font-size: 14px; color: #374151; min-height: 20px; }
-    .status.error { color: #b91c1c; }
-    #summary { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 12px; }
-    #testResult { width: 100%; font-size: 14px; }
-    .card { background: #fff; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); border-left: 5px solid #9ca3af; }
-    .card.approve { border-left-color: #16a34a; }
-    .card.review { border-left-color: #d97706; }
-    .card.reject { border-left-color: #dc2626; }
-    .meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: #6b7280; margin-bottom: 6px; flex-wrap: wrap; }
-    .author { font-weight: bold; color: #111827; }
-    .text { font-size: 15px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
-    .badge { display: inline-block; padding: 3px 9px; border-radius: 12px; font-size: 12px; font-weight: bold; background: #e5e7eb; color: #374151; }
-    .badge.approve { background: #dcfce7; color: #166534; }
-    .badge.review { background: #fef3c7; color: #92400e; }
-    .badge.reject { background: #fee2e2; color: #991b1b; }
-    .bar { height: 6px; background: #e5e7eb; border-radius: 3px; margin-top: 8px; overflow: hidden; }
-    .fill { height: 100%; background: #9ca3af; }
-    .fill.approve { background: #16a34a; }
-    .fill.review { background: #d97706; }
-    .fill.reject { background: #dc2626; }
-    .reasons { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
-    .chip { font-size: 12px; background: #f3f4f6; color: #4b5563; padding: 3px 8px; border-radius: 10px; }
+
+    /* Sign-in page */
+    .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .login-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 40px 32px; width: 100%; max-width: 400px; text-align: center; box-shadow: 0 4px 24px rgba(17, 24, 39, .06); }
+    .login-card h1 { margin: 0 0 8px; font-size: 24px; }
+    .login-card p { margin: 0 0 28px; color: var(--muted); font-size: 15px; }
+    #googleButton { display: flex; justify-content: center; min-height: 44px; }
+    #loginMsg { margin-top: 16px; font-size: 14px; color: var(--muted); }
+    #loginMsg.error { color: var(--red); }
+
+    /* Top bar */
+    .topbar { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--border); }
+    .topbar-inner { max-width: 920px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .brand { font-weight: 700; font-size: 17px; margin-right: auto; }
+    .tabs { display: flex; gap: 4px; }
+    .tab { background: transparent; color: var(--muted); border: 0; padding: 8px 14px; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .tab:hover { background: var(--bg); }
+    .tab.active { background: #eff6ff; color: var(--primary); }
+    .user { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+    .user img, .user .initial { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; }
+    .user .initial { background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; }
+
+    .container { max-width: 920px; margin: 0 auto; padding: 20px 16px 60px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 14px; }
+    .toolbar { display: flex; gap: 10px; flex-wrap: wrap; }
+    .toolbar input[type="text"] { flex: 1 1 280px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 15px; background: #fff; }
+    .toolbar select { padding: 11px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; background: #fff; }
+    input:focus, select:focus { outline: 2px solid #bfdbfe; border-color: var(--primary); }
+
+    .btn { padding: 10px 16px; border: 1px solid transparent; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-ghost { background: #fff; color: var(--text); border-color: var(--border); }
+    .btn-ghost:hover { background: var(--bg); }
+    .btn:disabled { opacity: .55; cursor: wait; }
+    .btn-sm { padding: 6px 12px; font-size: 13px; background: #fff; }
+    .btn-sm.approve { color: var(--green); border-color: #bbf7d0; }
+    .btn-sm.approve:hover { background: var(--green-bg); }
+    .btn-sm.review { color: var(--amber); border-color: #fde68a; }
+    .btn-sm.review:hover { background: var(--amber-bg); }
+    .btn-sm.reject { color: var(--red); border-color: #fecaca; }
+    .btn-sm.reject:hover { background: var(--red-bg); }
+    .btn-sm.clear { color: var(--muted); border-color: var(--border); }
+    .btn-sm.clear:hover { background: var(--bg); }
+
+    .options { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+    .switch-row { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+    .switch { position: relative; width: 38px; height: 22px; display: inline-block; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; inset: 0; background: #d1d5db; border-radius: 22px; cursor: pointer; transition: .2s; }
+    .slider:before { content: ""; position: absolute; height: 16px; width: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+    .switch input:checked + .slider { background: var(--primary); }
+    .switch input:checked + .slider:before { transform: translateX(16px); }
+
+    .notice { margin: 0 0 14px; font-size: 14px; color: var(--muted); min-height: 20px; }
+    .notice.error { color: var(--red-text); background: var(--red-bg); padding: 10px 12px; border-radius: 8px; }
+
+    .filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+    .filters .seg { background: #fff; color: var(--muted); border: 1px solid var(--border); border-radius: 20px; padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .filters .seg.active { background: var(--text); color: #fff; border-color: var(--text); }
+    .filters input { margin-left: auto; padding: 8px 12px; border: 1px solid var(--border); border-radius: 20px; font-size: 13px; min-width: 200px; flex: 0 1 240px; }
+
+    .comment { display: flex; gap: 12px; }
+    .avatar { width: 38px; height: 38px; border-radius: 50%; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; flex: none; }
+    .cbody { flex: 1; min-width: 0; }
+    .row1 { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+    .name { font-weight: 600; color: var(--text); }
+    .ctext { margin: 6px 0 12px; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .row2 { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .pill { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 700; background: #e5e7eb; color: #374151; }
+    .pill.approve { background: var(--green-bg); color: var(--green-text); }
+    .pill.review { background: var(--amber-bg); color: var(--amber-text); }
+    .pill.reject { background: var(--red-bg); color: var(--red-text); }
+    .meter { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+    .meter .track { width: 90px; height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden; }
+    .meter .fill { height: 100%; background: #9ca3af; }
+    .meter .fill.approve { background: var(--green); }
+    .meter .fill.review { background: var(--amber); }
+    .meter .fill.reject { background: var(--red); }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+    .chip { font-size: 12px; background: var(--bg); color: #4b5563; padding: 3px 9px; border-radius: 10px; }
     .chip.mod { background: #e0e7ff; color: #3730a3; }
-    .actions { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 12px; }
-    .stat { background: #fff; border-radius: 10px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
-    .stat .num { font-size: 26px; font-weight: bold; }
-    .stat .lbl { font-size: 13px; color: #6b7280; margin-top: 2px; }
-    .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
-    .chartcard { background: #fff; border-radius: 10px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
-    .chartcard h4 { margin: 0 0 8px; font-size: 14px; }
-    .chartbox { position: relative; height: 260px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .empty { text-align: center; color: var(--muted); padding: 40px 16px; }
+
+    details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+    details.card .toolbar { margin-top: 12px; }
+    #testResult { margin-top: 12px; font-size: 14px; }
+
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+    .kpi .num { font-size: 26px; font-weight: 700; }
+    .kpi .lbl { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+    .charts .card { margin-bottom: 0; }
+    .charts h4 { margin: 0 0 10px; font-size: 14px; }
+    .chartbox { position: relative; height: 250px; }
+
+    @media (max-width: 600px) {
+      .filters input { margin-left: 0; flex: 1 1 100%; }
+      .login-card { padding: 32px 20px; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <h1>Real-Time YouTube Comment Moderation System</h1>
-    <p>Version 4 - Final</p>
-    <nav id="nav" class="hidden">
-      <button class="navbtn active" data-view="moderation">Moderation</button>
-      <button class="navbtn" data-view="dashboard">Dashboard</button>
-      <button id="logoutBtn">Log out</button>
-    </nav>
-  </header>
-
-  <main>
-    <section id="loginView" class="panel">
-      <h3>Moderator login</h3>
-      <input id="password" type="password" placeholder="Moderator password">
-      <button id="loginBtn">Log in</button>
-      <div id="loginMsg" class="status"></div>
-    </section>
-
-    <div id="moderationView" class="hidden">
-      <section class="panel">
-        <input id="video" type="text" placeholder="Paste a YouTube link or video ID">
-        <select id="limit">
-          <option value="10">10 comments</option>
-          <option value="20" selected>20 comments</option>
-          <option value="50">50 comments</option>
-          <option value="100">100 comments</option>
-        </select>
-        <button id="fetchBtn">Fetch and moderate</button>
-        <button id="historyBtn" class="secondary">Saved history</button>
-        <label><input type="checkbox" id="auto"> Auto-refresh every 30 seconds</label>
-      </section>
-
-      <section class="panel">
-        <h3>Test a comment</h3>
-        <input id="testInput" type="text" placeholder="Type any comment to see how it would be moderated">
-        <button id="testBtn" class="secondary">Check</button>
-        <div id="testResult"></div>
-      </section>
-
-      <div id="status" class="status"></div>
-      <div id="summary"></div>
-
-      <div class="panel">
-        <button class="filter active" data-filter="all">All</button>
-        <button class="filter" data-filter="approve">Approved</button>
-        <button class="filter" data-filter="review">Needs review</button>
-        <button class="filter" data-filter="reject">Rejected</button>
-        <input id="search" type="text" placeholder="Search comments or authors">
-      </div>
-      <div id="list"></div>
+  <div id="loginView" class="login-wrap">
+    <div class="login-card">
+      <h1>Comment Moderation</h1>
+      <p>Sign in with your Google account to review and manage YouTube comments.</p>
+      <div id="googleButton"></div>
+      <div id="loginMsg"></div>
     </div>
+  </div>
 
-    <div id="dashboardView" class="hidden">
-      <section class="panel">
-        <input id="dashVideo" type="text" placeholder="Filter by video link or ID (optional)">
-        <button id="dashBtn">Refresh dashboard</button>
-        <button id="exportBtn" class="secondary">Export reviewed comments (CSV)</button>
-      </section>
-      <div id="dashStatus" class="status"></div>
-      <div id="stats" class="stats"></div>
-      <div class="charts">
-        <div class="chartcard"><h4>Final decisions</h4><div class="chartbox"><canvas id="chartDecisions"></canvas></div></div>
-        <div class="chartcard"><h4>Risk score distribution</h4><div class="chartbox"><canvas id="chartRisk"></canvas></div></div>
-        <div class="chartcard"><h4>Top reasons for flagging</h4><div class="chartbox"><canvas id="chartReasons"></canvas></div></div>
-        <div class="chartcard"><h4>Comments per day</h4><div class="chartbox"><canvas id="chartDays"></canvas></div></div>
+  <div id="appView" class="hidden">
+    <div class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">Comment Moderation</div>
+        <div class="tabs">
+          <button class="tab active" data-view="moderation">Moderation</button>
+          <button class="tab" data-view="dashboard">Dashboard</button>
+        </div>
+        <div class="user">
+          <span id="userAvatar"></span>
+          <span id="userName"></span>
+          <button id="logoutBtn" class="btn btn-ghost btn-sm">Sign out</button>
+        </div>
       </div>
     </div>
-  </main>
+
+    <div class="container">
+      <div id="moderationView">
+        <div class="card">
+          <div class="toolbar">
+            <input id="video" type="text" placeholder="Paste any YouTube video link or ID">
+            <select id="limit">
+              <option value="10">10 comments</option>
+              <option value="20" selected>20 comments</option>
+              <option value="50">50 comments</option>
+              <option value="100">100 comments</option>
+            </select>
+            <button id="fetchBtn" class="btn btn-primary">Fetch comments</button>
+            <button id="historyBtn" class="btn btn-ghost">Saved comments</button>
+          </div>
+          <div class="options">
+            <label class="switch-row">
+              <span class="switch"><input type="checkbox" id="auto"><span class="slider"></span></span>
+              Refresh every 30 seconds
+            </label>
+          </div>
+        </div>
+
+        <details class="card">
+          <summary>Quick check</summary>
+          <div class="toolbar">
+            <input id="testInput" type="text" placeholder="Type a comment to see how it would be handled">
+            <button id="testBtn" class="btn btn-ghost">Check</button>
+          </div>
+          <div id="testResult"></div>
+        </details>
+
+        <div id="notice" class="notice"></div>
+
+        <div class="filters">
+          <button class="seg active" data-filter="all">All</button>
+          <button class="seg" data-filter="approve">Approved</button>
+          <button class="seg" data-filter="review">Needs review</button>
+          <button class="seg" data-filter="reject">Rejected</button>
+          <input id="search" type="text" placeholder="Search comments or authors">
+        </div>
+
+        <div id="list"></div>
+      </div>
+
+      <div id="dashboardView" class="hidden">
+        <div class="card">
+          <div class="toolbar">
+            <input id="dashVideo" type="text" placeholder="Filter by video link or ID (optional)">
+            <button id="dashBtn" class="btn btn-primary">Refresh</button>
+            <button id="exportBtn" class="btn btn-ghost">Export reviewed comments (CSV)</button>
+          </div>
+        </div>
+        <div id="dashNotice" class="notice"></div>
+        <div id="kpis" class="kpis"></div>
+        <div class="charts">
+          <div class="card"><h4>Final decisions</h4><div class="chartbox"><canvas id="chartDecisions"></canvas></div></div>
+          <div class="card"><h4>Risk score distribution</h4><div class="chartbox"><canvas id="chartRisk"></canvas></div></div>
+          <div class="card"><h4>Top reasons for flagging</h4><div class="chartbox"><canvas id="chartReasons"></canvas></div></div>
+          <div class="card"><h4>Comments per day</h4><div class="chartbox"><canvas id="chartDays"></canvas></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script src="config.js"></script>
   <script>
     const LABELS = { approve: "Approved", review: "Needs review", reject: "Rejected" };
     const COLORS = { approve: "#16a34a", review: "#d97706", reject: "#dc2626" };
+    const AVATAR_COLORS = ["#2563eb", "#7c3aed", "#db2777", "#ea580c", "#0d9488", "#4f46e5", "#65a30d", "#0891b2"];
 
     const $ = function (id) { return document.getElementById(id); };
     const loginView = $("loginView");
+    const appView = $("appView");
+    const loginMsg = $("loginMsg");
     const moderationView = $("moderationView");
     const dashboardView = $("dashboardView");
-    const nav = $("nav");
-    const passwordInput = $("password");
-    const loginMsg = $("loginMsg");
     const videoInput = $("video");
     const limitSelect = $("limit");
     const fetchBtn = $("fetchBtn");
@@ -155,29 +232,33 @@
     const testInput = $("testInput");
     const testBtn = $("testBtn");
     const testResult = $("testResult");
-    const statusBox = $("status");
-    const summaryBox = $("summary");
+    const notice = $("notice");
     const listBox = $("list");
     const searchInput = $("search");
-    const filterButtons = document.querySelectorAll("button.filter");
-    const navButtons = document.querySelectorAll("button.navbtn");
+    const filterButtons = document.querySelectorAll(".filters .seg");
+    const tabButtons = document.querySelectorAll(".tab");
 
-    let password = "";
-    try { password = sessionStorage.getItem("adminPassword") || ""; } catch (e) { password = ""; }
+    let idToken = "";
+    try { idToken = sessionStorage.getItem("idToken") || ""; } catch (e) { idToken = ""; }
 
     let currentComments = [];
     let currentFilter = "all";
     let busy = false;
     let timer = null;
     let charts = {};
+    let googleTries = 0;
 
     function effective(c) {
       return c.final_decision || c.decision;
     }
 
-    function setStatus(message, isError) {
-      statusBox.textContent = message;
-      statusBox.className = "status" + (isError ? " error" : "");
+    function friendlyReason(reason) {
+      return String(reason).replace("AI model flags toxic language", "Toxic language detected");
+    }
+
+    function setNotice(element, message, isError) {
+      element.textContent = message || "";
+      element.className = "notice" + (isError ? " error" : "");
     }
 
     function setBusy(value) {
@@ -186,10 +267,33 @@
       historyBtn.disabled = value;
     }
 
+    function showLogin(message, isError) {
+      appView.classList.add("hidden");
+      loginView.classList.remove("hidden");
+      loginMsg.textContent = message || "";
+      loginMsg.className = isError ? "error" : "";
+    }
+
+    function signOut(message) {
+      idToken = "";
+      try { sessionStorage.removeItem("idToken"); } catch (e) {}
+      try {
+        if (typeof google !== "undefined" && google.accounts) {
+          google.accounts.id.disableAutoSelect();
+        }
+      } catch (e) {}
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      autoBox.checked = false;
+      showLogin(message || "", !!message);
+    }
+
     function showView(name) {
       moderationView.classList.toggle("hidden", name !== "moderation");
       dashboardView.classList.toggle("hidden", name !== "dashboard");
-      navButtons.forEach(function (b) {
+      tabButtons.forEach(function (b) {
         b.classList.toggle("active", b.getAttribute("data-view") === name);
       });
       if (name === "dashboard") {
@@ -197,40 +301,48 @@
       }
     }
 
-    function showLoggedIn() {
+    function showApp(user) {
       loginView.classList.add("hidden");
-      nav.classList.remove("hidden");
-      showView("moderation");
-    }
-
-    function logout(message) {
-      password = "";
-      try { sessionStorage.removeItem("adminPassword"); } catch (e) {}
-      if (timer) {
-        clearInterval(timer);
-        timer = null;
+      appView.classList.remove("hidden");
+      $("userName").textContent = user.name || user.email || "";
+      const holder = $("userAvatar");
+      holder.innerHTML = "";
+      if (user.picture) {
+        const img = document.createElement("img");
+        img.src = user.picture;
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        holder.appendChild(img);
+      } else {
+        const initial = document.createElement("div");
+        initial.className = "initial";
+        initial.textContent = (user.name || user.email || "?").charAt(0).toUpperCase();
+        holder.appendChild(initial);
       }
-      autoBox.checked = false;
-      nav.classList.add("hidden");
-      moderationView.classList.add("hidden");
-      dashboardView.classList.add("hidden");
-      loginView.classList.remove("hidden");
-      loginMsg.textContent = message || "";
-      loginMsg.className = "status" + (message ? " error" : "");
+      showView("moderation");
     }
 
     async function callApi(path, options) {
       if (typeof API_URL === "undefined" || API_URL.indexOf("PASTE_YOUR_RENDER_URL_HERE") !== -1) {
-        throw new Error("API_URL is not set in config.js yet.");
+        throw new Error("The server address is not set in config.js yet.");
       }
       const opts = options || {};
-      opts.headers = Object.assign({}, opts.headers, { "X-Admin-Password": password });
-      const response = await fetch(API_URL + path, opts);
+      opts.headers = Object.assign({}, opts.headers, { Authorization: "Bearer " + idToken });
+      let response;
+      try {
+        response = await fetch(API_URL + path, opts);
+      } catch (e) {
+        throw new Error("Could not reach the server. Please try again.");
+      }
       let data = {};
       try { data = await response.json(); } catch (e) { data = {}; }
       if (response.status === 401) {
-        logout("Wrong password or session expired.");
-        throw new Error(data.error || "Not authorized");
+        signOut("Your session has expired. Please sign in again.");
+        throw new Error("Not signed in");
+      }
+      if (response.status === 403) {
+        signOut(data.error || "This Google account is not allowed to use this tool.");
+        throw new Error("Not allowed");
       }
       if (!response.ok) {
         throw new Error(data.error || "Request failed");
@@ -238,57 +350,81 @@
       return data;
     }
 
-    async function login() {
-      const typed = passwordInput.value;
-      if (!typed) {
-        loginMsg.textContent = "Please enter the password.";
-        loginMsg.className = "status error";
-        return;
-      }
-      password = typed;
-      loginMsg.textContent = "Checking... (the free server may take up to a minute to wake up)";
-      loginMsg.className = "status";
+    async function handleCredential(response) {
+      idToken = response.credential;
+      loginMsg.textContent = "Signing you in... the server may take a moment to start.";
+      loginMsg.className = "";
       try {
-        await callApi("/login");
-        try { sessionStorage.setItem("adminPassword", password); } catch (e) {}
-        passwordInput.value = "";
-        loginMsg.textContent = "";
-        showLoggedIn();
+        const user = await callApi("/login");
+        try { sessionStorage.setItem("idToken", idToken); } catch (e) {}
+        showApp(user);
       } catch (error) {
-        if (loginMsg.textContent.indexOf("Wrong password") === -1) {
-          loginMsg.textContent = "Error: " + error.message;
-          loginMsg.className = "status error";
+        if (idToken) {
+          idToken = "";
+          loginMsg.textContent = error.message;
+          loginMsg.className = "error";
         }
       }
     }
 
-    function makeBadge(decision, textOverride) {
-      const badge = document.createElement("span");
-      badge.className = "badge " + (decision || "");
-      badge.textContent = textOverride || LABELS[decision] || "Not scored";
-      return badge;
+    function initGoogle() {
+      if (typeof google === "undefined" || !google.accounts) {
+        googleTries += 1;
+        if (googleTries < 50) {
+          setTimeout(initGoogle, 200);
+        } else {
+          loginMsg.textContent = "Google sign-in could not load. Please check your connection and reload.";
+          loginMsg.className = "error";
+        }
+        return;
+      }
+      if (typeof GOOGLE_CLIENT_ID === "undefined" || GOOGLE_CLIENT_ID.indexOf("PASTE_YOUR_GOOGLE_CLIENT_ID_HERE") !== -1) {
+        loginMsg.textContent = "The Google client ID is not set in config.js yet.";
+        loginMsg.className = "error";
+        return;
+      }
+      google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: handleCredential });
+      google.accounts.id.renderButton($("googleButton"), {
+        theme: "outline", size: "large", text: "signin_with", shape: "rectangular", width: 280
+      });
     }
 
-    function renderSummary() {
-      summaryBox.innerHTML = "";
-      const counts = { approve: 0, review: 0, reject: 0 };
+    function avatarColor(name) {
+      let hash = 0;
+      for (let i = 0; i < name.length; i++) {
+        hash = (hash * 31 + name.charCodeAt(i)) % 997;
+      }
+      return AVATAR_COLORS[hash % AVATAR_COLORS.length];
+    }
+
+    function makePill(decision, textOverride) {
+      const pill = document.createElement("span");
+      pill.className = "pill " + (decision || "");
+      pill.textContent = textOverride || LABELS[decision] || "Not scored";
+      return pill;
+    }
+
+    function makeAction(label, className, handler) {
+      const button = document.createElement("button");
+      button.className = "btn btn-sm " + className;
+      button.textContent = label;
+      button.addEventListener("click", handler);
+      return button;
+    }
+
+    function renderFilters() {
+      const counts = { all: currentComments.length, approve: 0, review: 0, reject: 0 };
       currentComments.forEach(function (c) {
         const d = effective(c);
         if (counts[d] !== undefined) {
           counts[d] += 1;
         }
       });
-      ["approve", "review", "reject"].forEach(function (key) {
-        summaryBox.appendChild(makeBadge(key, LABELS[key] + ": " + counts[key]));
+      filterButtons.forEach(function (button) {
+        const key = button.getAttribute("data-filter");
+        const name = key === "all" ? "All" : LABELS[key];
+        button.textContent = name + " " + counts[key];
       });
-    }
-
-    function makeAction(label, className, handler) {
-      const button = document.createElement("button");
-      button.className = "act " + className;
-      button.textContent = label;
-      button.addEventListener("click", handler);
-      return button;
     }
 
     function renderComments() {
@@ -304,72 +440,88 @@
         }
         return true;
       });
+
       if (shown.length === 0) {
         const empty = document.createElement("div");
-        empty.className = "text";
-        empty.textContent = "No comments to show.";
+        empty.className = "empty";
+        empty.textContent = currentComments.length === 0
+          ? "Paste a YouTube link above and fetch comments to get started."
+          : "No comments match this view.";
         listBox.appendChild(empty);
         return;
       }
+
       shown.forEach(function (c) {
         const decision = effective(c);
-        const card = document.createElement("div");
-        card.className = "card " + (decision || "");
+        const authorName = c.author || "Unknown";
 
-        const meta = document.createElement("div");
-        meta.className = "meta";
-        const author = document.createElement("span");
-        author.className = "author";
-        author.textContent = c.author || "Unknown";
+        const card = document.createElement("div");
+        card.className = "card comment";
+
+        const avatar = document.createElement("div");
+        avatar.className = "avatar";
+        avatar.style.background = avatarColor(authorName);
+        avatar.textContent = (authorName.replace(/^@/, "").charAt(0) || "?").toUpperCase();
+
+        const body = document.createElement("div");
+        body.className = "cbody";
+
+        const row1 = document.createElement("div");
+        row1.className = "row1";
+        const name = document.createElement("span");
+        name.className = "name";
+        name.textContent = authorName;
         const info = document.createElement("span");
-        const when = c.published_at ? new Date(c.published_at).toLocaleString() : "";
-        info.textContent = when + "  |  " + (c.likes || 0) + " likes";
-        meta.appendChild(author);
-        meta.appendChild(info);
+        const when = c.published_at ? new Date(c.published_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+        info.textContent = when + (when ? "  \u00b7  " : "") + (c.likes || 0) + " likes";
+        row1.appendChild(name);
+        row1.appendChild(info);
 
         const text = document.createElement("div");
-        text.className = "text";
+        text.className = "ctext";
         text.textContent = c.text || "";
 
-        const top = document.createElement("div");
-        top.className = "meta";
-        top.appendChild(makeBadge(decision));
-        const score = document.createElement("span");
-        score.textContent = c.risk_score === null || c.risk_score === undefined ? "" : "Risk " + c.risk_score + "/100";
-        top.appendChild(score);
-
-        card.appendChild(meta);
-        card.appendChild(text);
-        card.appendChild(top);
-
+        const row2 = document.createElement("div");
+        row2.className = "row2";
+        row2.appendChild(makePill(decision));
         if (c.risk_score !== null && c.risk_score !== undefined) {
-          const bar = document.createElement("div");
-          bar.className = "bar";
+          const meter = document.createElement("div");
+          meter.className = "meter";
+          const track = document.createElement("div");
+          track.className = "track";
           const fill = document.createElement("div");
           fill.className = "fill " + (c.decision || "");
           fill.style.width = c.risk_score + "%";
-          bar.appendChild(fill);
-          card.appendChild(bar);
+          track.appendChild(fill);
+          const label = document.createElement("span");
+          label.textContent = "Risk " + c.risk_score + "/100";
+          meter.appendChild(track);
+          meter.appendChild(label);
+          row2.appendChild(meter);
         }
 
+        body.appendChild(row1);
+        body.appendChild(text);
+        body.appendChild(row2);
+
         const chips = document.createElement("div");
-        chips.className = "reasons";
+        chips.className = "chips";
         if (c.final_decision) {
           const mod = document.createElement("span");
           mod.className = "chip mod";
-          mod.textContent = c.final_decision !== c.decision && c.decision
-            ? "Moderator decision (AI said: " + (LABELS[c.decision] || c.decision) + ")"
+          mod.textContent = c.decision && c.final_decision !== c.decision
+            ? "Moderator decision (automatic result: " + (LABELS[c.decision] || c.decision) + ")"
             : "Confirmed by moderator";
           chips.appendChild(mod);
         }
         (c.reasons || []).forEach(function (reason) {
           const chip = document.createElement("span");
           chip.className = "chip";
-          chip.textContent = reason;
+          chip.textContent = friendlyReason(reason);
           chips.appendChild(chip);
         });
         if (chips.childNodes.length) {
-          card.appendChild(chips);
+          body.appendChild(chips);
         }
 
         const actions = document.createElement("div");
@@ -380,14 +532,16 @@
         if (c.final_decision) {
           actions.appendChild(makeAction("Undo", "clear", function () { reviewComment(c, "clear"); }));
         }
-        card.appendChild(actions);
+        body.appendChild(actions);
 
+        card.appendChild(avatar);
+        card.appendChild(body);
         listBox.appendChild(card);
       });
     }
 
     function renderAll() {
-      renderSummary();
+      renderFilters();
       renderComments();
     }
 
@@ -401,7 +555,7 @@
         c.final_decision = decision === "clear" ? null : decision;
         renderAll();
       } catch (error) {
-        setStatus("Error: " + error.message, true);
+        setNotice(notice, error.message, true);
       }
     }
 
@@ -411,25 +565,23 @@
       }
       const video = videoInput.value.trim();
       if (!video) {
-        setStatus("Please paste a YouTube link or video ID.", true);
+        setNotice(notice, "Please paste a YouTube link or video ID.", true);
         return;
       }
       setBusy(true);
       if (!quiet) {
-        listBox.innerHTML = "";
-        summaryBox.innerHTML = "";
-        setStatus("Fetching and moderating... (the free server may take up to a minute to wake up)", false);
+        setNotice(notice, "Fetching comments... the server may take up to a minute to wake up.", false);
       }
       try {
         const data = await callApi("/comments?video=" + encodeURIComponent(video) + "&limit=" + limitSelect.value);
         currentComments = data.comments;
         renderAll();
-        let message = "Fetched " + data.count + " comments.";
-        message += data.saved_to_database ? " Saved to database." : " Not saved to database.";
-        message += " Updated at " + new Date().toLocaleTimeString() + ".";
-        setStatus(message, false);
+        let message = "Loaded " + data.count + " comments";
+        message += data.saved_to_database ? " and saved them." : " (not saved).";
+        message += " Updated " + new Date().toLocaleTimeString() + ".";
+        setNotice(notice, message, false);
       } catch (error) {
-        setStatus("Error: " + error.message, true);
+        setNotice(notice, error.message, true);
       }
       setBusy(false);
     }
@@ -440,9 +592,7 @@
       }
       const video = videoInput.value.trim();
       setBusy(true);
-      listBox.innerHTML = "";
-      summaryBox.innerHTML = "";
-      setStatus("Loading saved comments...", false);
+      setNotice(notice, "Loading saved comments...", false);
       try {
         let path = "/history?limit=" + limitSelect.value;
         if (video) {
@@ -451,9 +601,9 @@
         const data = await callApi(path);
         currentComments = data.comments;
         renderAll();
-        setStatus("Showing " + data.count + " saved comments" + (video ? " for this video." : " from all videos."), false);
+        setNotice(notice, "Showing " + data.count + " saved comments" + (video ? " for this video." : " from all videos."), false);
       } catch (error) {
-        setStatus("Error: " + error.message, true);
+        setNotice(notice, error.message, true);
       }
       setBusy(false);
     }
@@ -472,12 +622,13 @@
           body: JSON.stringify({ text: text })
         });
         testResult.innerHTML = "";
-        testResult.appendChild(makeBadge(data.decision));
+        testResult.appendChild(makePill(data.decision));
         const detail = document.createElement("span");
-        detail.textContent = "  Risk " + data.risk_score + "/100" + (data.reasons.length ? "  -  " + data.reasons.join("; ") : "");
+        const reasons = data.reasons.map(friendlyReason);
+        detail.textContent = "  Risk " + data.risk_score + "/100" + (reasons.length ? "  \u00b7  " + reasons.join("; ") : "");
         testResult.appendChild(detail);
       } catch (error) {
-        testResult.textContent = "Error: " + error.message;
+        testResult.textContent = error.message;
       }
       testBtn.disabled = false;
     }
@@ -489,9 +640,9 @@
       charts[id] = new Chart($(id), config);
     }
 
-    function addStat(container, number, label) {
+    function addKpi(container, number, label) {
       const box = document.createElement("div");
-      box.className = "stat";
+      box.className = "kpi";
       const num = document.createElement("div");
       num.className = "num";
       num.textContent = number;
@@ -504,24 +655,22 @@
     }
 
     async function loadDashboard() {
-      const dashStatus = $("dashStatus");
-      dashStatus.textContent = "Loading dashboard...";
-      dashStatus.className = "status";
+      const dashNotice = $("dashNotice");
+      setNotice(dashNotice, "Loading dashboard...", false);
       try {
         const video = $("dashVideo").value.trim();
         const data = await callApi("/stats" + (video ? "?video=" + encodeURIComponent(video) : ""));
 
-        const stats = $("stats");
-        stats.innerHTML = "";
-        addStat(stats, data.total, "Comments analysed");
-        addStat(stats, data.videos, "Videos");
-        addStat(stats, data.pending_review, "Waiting for review");
-        addStat(stats, data.reviewed, "Reviewed by moderator");
-        addStat(stats, data.agreement_rate === null ? "-" : data.agreement_rate + "%", "AI agreed with moderator");
+        const kpis = $("kpis");
+        kpis.innerHTML = "";
+        addKpi(kpis, data.total, "Comments analysed");
+        addKpi(kpis, data.videos, "Videos");
+        addKpi(kpis, data.pending_review, "Waiting for review");
+        addKpi(kpis, data.reviewed, "Reviewed by moderators");
+        addKpi(kpis, data.agreement_rate === null ? "-" : data.agreement_rate + "%", "Auto-check agreed with moderators");
 
         if (typeof Chart === "undefined") {
-          dashStatus.textContent = "Charts could not load (check your internet connection).";
-          dashStatus.className = "status error";
+          setNotice(dashNotice, "Charts could not load. Please check your connection and reload.", true);
           return;
         }
 
@@ -539,7 +688,7 @@
           type: "bar",
           data: {
             labels: ["0-9", "10-19", "20-29", "30-39", "40-49", "50-59", "60-69", "70-79", "80-89", "90-100"],
-            datasets: [{ label: "Comments", data: data.histogram, backgroundColor: "#6366f1" }]
+            datasets: [{ label: "Comments", data: data.histogram, backgroundColor: "#6366f1", borderRadius: 4 }]
           },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
         });
@@ -547,8 +696,8 @@
         makeChart("chartReasons", {
           type: "bar",
           data: {
-            labels: data.top_reasons.map(function (r) { return r[0]; }),
-            datasets: [{ label: "Comments", data: data.top_reasons.map(function (r) { return r[1]; }), backgroundColor: "#0ea5e9" }]
+            labels: data.top_reasons.map(function (r) { return friendlyReason(r[0]); }),
+            datasets: [{ label: "Comments", data: data.top_reasons.map(function (r) { return r[1]; }), backgroundColor: "#0ea5e9", borderRadius: 4 }]
           },
           options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
         });
@@ -564,17 +713,20 @@
           options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true } } }
         });
 
-        dashStatus.textContent = data.total === 0 ? "No saved comments yet. Fetch some comments first." : "Dashboard updated at " + new Date().toLocaleTimeString() + ".";
+        setNotice(dashNotice, data.total === 0 ? "No saved comments yet. Fetch some comments first." : "Updated " + new Date().toLocaleTimeString() + ".", false);
       } catch (error) {
-        dashStatus.textContent = "Error: " + error.message;
-        dashStatus.className = "status error";
+        setNotice(dashNotice, error.message, true);
       }
     }
 
     async function exportCsv() {
-      const dashStatus = $("dashStatus");
+      const dashNotice = $("dashNotice");
       try {
-        const response = await fetch(API_URL + "/export", { headers: { "X-Admin-Password": password } });
+        const response = await fetch(API_URL + "/export", { headers: { Authorization: "Bearer " + idToken } });
+        if (response.status === 401 || response.status === 403) {
+          signOut("Your session has expired. Please sign in again.");
+          return;
+        }
         if (!response.ok) {
           throw new Error("Export failed");
         }
@@ -587,11 +739,9 @@
         link.click();
         link.remove();
         URL.revokeObjectURL(url);
-        dashStatus.textContent = "Exported reviewed comments.";
-        dashStatus.className = "status";
+        setNotice(dashNotice, "Exported reviewed comments.", false);
       } catch (error) {
-        dashStatus.textContent = "Error: " + error.message;
-        dashStatus.className = "status error";
+        setNotice(dashNotice, error.message, true);
       }
     }
 
@@ -603,7 +753,7 @@
       if (autoBox.checked) {
         if (!videoInput.value.trim()) {
           autoBox.checked = false;
-          setStatus("Paste a YouTube link first, then turn on auto-refresh.", true);
+          setNotice(notice, "Paste a YouTube link first, then turn on refresh.", true);
           return;
         }
         fetchComments(true);
@@ -620,13 +770,11 @@
       });
     });
 
-    navButtons.forEach(function (button) {
+    tabButtons.forEach(function (button) {
       button.addEventListener("click", function () { showView(button.getAttribute("data-view")); });
     });
 
-    $("logoutBtn").addEventListener("click", function () { logout(""); });
-    $("loginBtn").addEventListener("click", login);
-    passwordInput.addEventListener("keydown", function (event) { if (event.key === "Enter") { login(); } });
+    $("logoutBtn").addEventListener("click", function () { signOut(""); });
     fetchBtn.addEventListener("click", function () { fetchComments(false); });
     historyBtn.addEventListener("click", loadHistory);
     testBtn.addEventListener("click", checkText);
@@ -636,8 +784,11 @@
     videoInput.addEventListener("keydown", function (event) { if (event.key === "Enter") { fetchComments(false); } });
     testInput.addEventListener("keydown", function (event) { if (event.key === "Enter") { checkText(); } });
 
-    if (password) {
-      callApi("/login").then(showLoggedIn).catch(function () {});
+    renderAll();
+    initGoogle();
+    if (idToken) {
+      loginMsg.textContent = "Signing you in...";
+      callApi("/login").then(showApp).catch(function () {});
     }
   </script>
 </body>
